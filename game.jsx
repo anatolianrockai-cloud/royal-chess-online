@@ -14,7 +14,7 @@ import {
   getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, query, where, runTransaction, increment, deleteField,
   orderBy, limit, addDoc, deleteDoc, getDocs,
 } from 'firebase/firestore';
-import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
+import { initializeAuth, inMemoryPersistence, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
 
 /* =====================================================================
    1) SATRANÇ MOTORU (Web Worker içinde de çalışır — kendi kendine yeterli)
@@ -3287,7 +3287,8 @@ const STATUS_META = {
   banned: { name: 'Banlı', color: '#f87171', icon: Ban },
 };
 
-function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adminRef, forcedRarity, setForcedRarity, happyHour, setHappyHour, adminOpenProfile }) {
+function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adminRef, forcedRarity, setForcedRarity, happyHour, setHappyHour, adminOpenProfile, onDeleteSelf }) {
+  const [editTarget, setEditTarget] = useState(null);
   const [tab, setTab] = useState('players');
   const [q, setQ] = useState('');
   const [amount, setAmount] = useState('1000');
@@ -3314,7 +3315,7 @@ function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adm
         const list = [];
         qs.forEach((d) => {
           const u = d.data();
-          if (!u || !u.name || lc(u.name) === lc(username)) return;
+          if (!u || !u.name || u.deleted || lc(u.name) === lc(username)) return;
           const st = u.stats || {};
           const total = (st.wins || 0) + (st.losses || 0) + (st.draws || 0);
           list.push({
@@ -3489,8 +3490,9 @@ function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adm
                           <StIcon size={11} /> {st.name}
                         </button>
                       </div>
-                      <div className="rc-grid g2" style={{ gap: 6, marginTop: 8 }}>
-                        <button type="button" onClick={() => setElo(p)} className="rc-btn rc-btn-small" style={{ background: 'rgba(74,222,128,.12)', color: C.green, border: '1px solid rgba(74,222,128,.35)' }}><Trophy size={12} /> ELO'yu {Math.max(MIN_ELO, parseInt(eloIn || '0', 10) || 0)} Yap</button>
+                      <div className="rc-grid g3" style={{ gap: 6, marginTop: 8 }}>
+                        <button type="button" onClick={() => setEditTarget(p)} disabled={!p.cloud && !p.self} className="rc-btn rc-btn-small" style={{ background: 'rgba(248,113,113,.14)', color: '#fecaca', border: '1px solid rgba(248,113,113,.4)' }}><Pencil size={12} /> Düzenle</button>
+                        <button type="button" onClick={() => setElo(p)} className="rc-btn rc-btn-small" style={{ background: 'rgba(74,222,128,.12)', color: C.green, border: '1px solid rgba(74,222,128,.35)' }}><Trophy size={12} /> ELO {Math.max(MIN_ELO, parseInt(eloIn || '0', 10) || 0)}</button>
                         <button type="button" onClick={() => { if (p.cloud && adminOpenProfile) adminOpenProfile(p.docId); else if (p.self && adminOpenProfile) adminOpenProfile(uid(username)); }} disabled={!p.cloud && !p.self} className="rc-btn rc-btn-small rc-btn-dark"><Eye size={12} /> Profil</button>
                       </div>
                       <div className="rc-grid g3" style={{ gap: 6, marginTop: 6 }}>
@@ -3679,6 +3681,7 @@ function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adm
           )}
         </div>
       </div>
+      {editTarget && <AdminUserEditor target={editTarget} profile={profile} setProfile={setProfile} onClose={() => setEditTarget(null)} toast={toast} addLog={addLog} onDeleteSelf={onDeleteSelf} />}
     </div>
   );
 }
@@ -3978,14 +3981,15 @@ function Game({ username, onLogout }) {
     let unsub = () => {};
     try {
       unsub = onSnapshot(userRef(username), (snap) => {
-        if (snap.metadata.hasPendingWrites) return;
         setCloudState('live');
         if (!snap.exists()) return;
         const raw = snap.data();
+        if (raw.deleted) { wipeLocalAccount(username); onLogoutRef.current('Bu hesap silindi.'); return; }
         setSocial({
           friends: raw.friends || {}, friendReq: raw.friendReq || {}, invites: raw.invites || {}, mutedUntil: raw.mutedUntil || 0,
           authUid: raw.authUid || '', emailHint: raw.emailHint || '', hash: raw.hash || '',
         });
+        if (snap.metadata.hasPendingWrites) return;
         const incoming = syncFromDoc(raw);
         if (incoming.status === 'banned') { onLogoutRef.current('Hesabın yönetici tarafından banlandı.'); return; }
         setProfile((p) => {
@@ -4367,6 +4371,7 @@ function Game({ username, onLogout }) {
           forcedRarity={forcedRarity}
           setForcedRarity={setForcedRarity}
           adminOpenProfile={(id) => setViewProfile(id)}
+          onDeleteSelf={() => onLogoutRef.current('Hesabın silindi.')}
         />
       )}
 
@@ -4416,7 +4421,8 @@ try {
 } catch (e) {
   db = null; cloudErr = String((e && e.message) || e); // Firebase yüklenemezse oyun yerel modda tam çalışır
 }
-try { if (fbApp) { fbAuth = getAuth(fbApp); fbAuth.languageCode = 'tr'; } } catch (e) { fbAuth = null; }
+// E-posta işlemleri ayrı bir Firebase örneğinde çalışır; böylece Firestore bağlantısı Auth'u hiç beklemez.
+try { if (fbApp) { fbAuth = initializeAuth(initializeApp(firebaseConfig, 'royal-auth'), { persistence: inMemoryPersistence }); fbAuth.languageCode = 'tr'; } } catch (e) { fbAuth = null; }
 const cloudOn = () => !!db;
 
 const SYNC_FIELDS = ['nick', 'gold', 'elo', 'inv', 'equipped', 'giftCrates', 'history', 'stats', 'status', 'penaltyUntil', 'onlineSettled', 'avatar', 'bio', 'privacy', 'botElo'];
@@ -4452,6 +4458,21 @@ const userRef = (name) => doc(db, 'users', uid(name));
 const roomRef = (code) => doc(db, 'rooms', String(code));
 const globalRef = () => doc(db, 'config', 'global');
 
+function wipeLocalAccount(name) {
+  try {
+    const acc = loadAccounts();
+    delete acc[lc(name)];
+    saveAccounts(acc);
+    lsSet(USER_KEY_PREFIX + lc(name), '');
+    lsSet(activeGameKey(name), '');
+    if (lc(lsGet(LAST_USER_KEY)) === lc(name)) lsSet(LAST_USER_KEY, '');
+  } catch (e) { /* yoksay */ }
+}
+/* Hesabı sil: belge "silindi" işaretiyle ezilir (eski cihazlardan geri yüklenmesin diye) */
+async function deleteCloudAccount(docId, name) {
+  await setDoc(doc(db, 'users', docId), { name: name || docId, nameLower: lc(name || docId), deleted: true, deletedAt: Date.now(), elo: 0, status: 'deleted' });
+}
+
 function mirrorLocalAccount(name, hash, createdAt) {
   const acc = loadAccounts();
   acc[lc(name)] = { name, hash, createdAt: createdAt || Date.now() };
@@ -4473,7 +4494,7 @@ async function cloudRegister(rawName, pw, rawEmail) {
   const why = (e) => ` (${(e && (e.code || e.message)) || 'bilinmeyen hata'})`;
   try {
     const pre = await withTimeout(getDoc(userRef(name)), 9000);
-    if (pre.exists()) return { ok: false, error: TAKEN_MSG };
+    if (pre.exists() && !pre.data().deleted) return { ok: false, error: TAKEN_MSG };
   } catch (e) {
     return { ok: false, error: NET_MSG + why(e) };
   }
@@ -4481,7 +4502,7 @@ async function cloudRegister(rawName, pw, rawEmail) {
   try {
     await withTimeout(runTransaction(db, async (tx) => {
       const s = await tx.get(userRef(name));
-      if (s.exists()) throw new Error('TAKEN');
+      if (s.exists() && !s.data().deleted) throw new Error('TAKEN');
       tx.set(userRef(name), clean({ name, nameLower: lc(name), hash, createdAt: Date.now(), updatedAt: Date.now(), lastSeen: Date.now(), ...pickSync(fresh) }));
     }), 12000);
   } catch (e) {
@@ -4541,6 +4562,7 @@ async function cloudLogin(rawName, pw) {
     return { ok: false, error: 'Bu kullanıcı adıyla kayıtlı hesap bulunamadı. Kayıt Ol sekmesini dene.' };
   }
   const d = snap.data();
+  if (d.deleted) { wipeLocalAccount(d.name || name); return { ok: false, error: 'Bu hesap silinmiş. Aynı adla yeniden kayıt olabilirsin.' }; }
   if (d.hash !== hashPw(d.name, pass)) return { ok: false, error: d.authUid ? 'Şifre hatalı. Şifreni e-postayla sıfırladıysan kullanıcı adı yerine e-postanı yazarak gir.' : 'Şifre hatalı. Lütfen tekrar dene.' };
   if (d.status === 'banned') return { ok: false, error: 'Bu hesap yönetici tarafından banlandı.' };
   mirrorLocalAccount(d.name, d.hash, d.createdAt);
@@ -6004,7 +6026,7 @@ function PublicProfileModal({ docId, onClose }) {
   }
 
   return (
-    <div className="rc-overlay pop-in" style={{ zIndex: 90, alignItems: 'flex-end', padding: 0 }} onClick={onClose}>
+    <div className="rc-overlay pop-in" style={{ zIndex: 98, alignItems: 'flex-end', padding: 0 }} onClick={onClose}>
       <div className="rc-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="rc-row rc-between" style={{ position: 'sticky', top: 0, zIndex: 2, padding: '12px 14px', background: '#121622', borderBottom: `1px solid ${C.border}` }}>
           <span className="rc-row" style={{ gap: 6, fontWeight: 900 }}><User size={16} color={C.gold} /> Oyuncu Profili</span>
@@ -6215,7 +6237,7 @@ function LeaderboardView({ profile }) {
     try {
       unsub = onSnapshot(query(collection(db, 'users'), orderBy('elo', 'desc'), limit(100)), (qs) => {
         const arr = [];
-        qs.forEach((s) => { const u = s.data(); if (u && u.name && u.status !== 'banned') arr.push({ ...u, _id: s.id }); });
+        qs.forEach((s) => { const u = s.data(); if (u && u.name && !u.deleted && u.status !== 'banned') arr.push({ ...u, _id: s.id }); });
         setList(arr);
       }, () => setErr('Sıralama yüklenemedi.'));
     } catch (e) {
@@ -6673,6 +6695,7 @@ async function emailLogin(email, pass) {
   }
   if (!snap) return { ok: false, error: 'Bu e-postaya bağlı oyun hesabı bulunamadı.' };
   const d = snap.data();
+  if (d.deleted) return { ok: false, error: 'Bu hesap silinmiş.' };
   if (d.status === 'banned') return { ok: false, error: 'Bu hesap yönetici tarafından banlandı.' };
   const hash = hashPw(d.name, pass);
   if (hash !== d.hash) await updateDoc(snap.ref, { hash, updatedAt: Date.now() }).catch(() => {});
@@ -6680,6 +6703,139 @@ async function emailLogin(email, pass) {
   saveProfile(d.name, normalizeProfile({ ...loadProfile(d.name), ...syncFromDoc(d) }, d.name));
   lsSet(LAST_USER_KEY, d.name);
   return { ok: true, name: d.name };
+}
+
+/* =====================================================================
+   Admin: Hesap Düzenleyici (profil istatistiklerinin tamamı + hesap silme)
+   ===================================================================== */
+const EDIT_FIELDS = [
+  { k: 'elo', label: 'ELO (online)', top: true },
+  { k: 'botElo', label: 'Bot Puanı', top: true },
+  { k: 'gold', label: 'Altın', top: true },
+  { k: 'wins', label: 'Galibiyet' },
+  { k: 'losses', label: 'Mağlubiyet' },
+  { k: 'draws', label: 'Berabere' },
+  { k: 'bestElo', label: 'En Yüksek ELO' },
+  { k: 'ow', label: 'Online Galibiyet' },
+  { k: 'ol', label: 'Online Mağlubiyet' },
+  { k: 'od', label: 'Online Berabere' },
+  { k: 'goldEarned', label: 'Kazanılan Altın' },
+  { k: 'crates', label: 'Açılan Kasa' },
+  { k: 'ads', label: 'İzlenen Reklam' },
+  { k: 'pvp', label: 'Aynı Ekran Maç' },
+];
+
+function AdminUserEditor({ target, profile, setProfile, onClose, toast, addLog, onDeleteSelf }) {
+  const remote = useUserDoc(target.self ? null : target.docId);
+  const src = target.self ? profile : remote ? normalizeProfile(syncFromDoc(remote), remote.name) : null;
+  const [vals, setVals] = useState(null);
+  const [clearHist, setClearHist] = useState(false);
+  const [delStep, setDelStep] = useState(0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!src || vals) return;
+    const o = {};
+    EDIT_FIELDS.forEach((f) => { o[f.k] = String(f.top ? (src[f.k] ?? 0) : (src.stats[f.k] ?? 0)); });
+    setVals(o);
+  }, [src, vals]);
+  const name = target.self ? (profile.nick || 'Sen') : target.nick;
+  const num = (v) => Math.max(0, parseInt(v || '0', 10) || 0);
+
+  const fillFromElo = () => {
+    const e = Math.max(MIN_ELO, num(vals.elo));
+    const g = statsForElo(e);
+    setVals((v) => ({ ...v, wins: String(g.wins), losses: String(g.losses), draws: String(g.draws), bestElo: String(Math.max(e, num(v.bestElo))), goldEarned: String(g.goldEarned), ow: String(g.wins), ol: String(g.losses), od: String(g.draws), elo: String(e) }));
+  };
+
+  const save = async () => {
+    if (!vals || busy) return;
+    setBusy(true);
+    const elo = Math.max(MIN_ELO, num(vals.elo));
+    const botElo = Math.max(MIN_ELO, num(vals.botElo));
+    const gold = num(vals.gold);
+    const st = {};
+    EDIT_FIELDS.filter((f) => !f.top).forEach((f) => { st[f.k] = num(vals[f.k]); });
+    st.bestElo = Math.max(st.bestElo, elo);
+    try {
+      if (target.self) {
+        setProfile((p) => ({ ...p, elo, botElo, gold, stats: { ...p.stats, ...st }, history: clearHist ? [] : p.history }));
+      } else {
+        const data = { elo, botElo, gold, updatedAt: Date.now() };
+        Object.keys(st).forEach((k) => { data[`stats.${k}`] = st[k]; });
+        if (clearHist) data.history = [];
+        await updateDoc(doc(db, 'users', target.docId), data);
+      }
+      addLog(`${name} hesabı düzenlendi (ELO ${elo}, Altın ${gold}${clearHist ? ', geçmiş temizlendi' : ''})`);
+      toast(`${name} kaydedildi`);
+      onClose();
+    } catch (e) {
+      toast('Kaydedilemedi, bağlantını kontrol et');
+    }
+    setBusy(false);
+  };
+
+  const del = async () => {
+    if (delStep < 2) { setDelStep((s0) => s0 + 1); return; }
+    setBusy(true);
+    try {
+      if (cloudOn()) await deleteCloudAccount(target.self ? uid(profile.nick) : target.docId, target.self ? profile.nick : target.name);
+      addLog(`${name} hesabı silindi`);
+      toast(`${name} hesabı silindi`);
+      if (target.self) { wipeLocalAccount(profile.nick); onDeleteSelf && onDeleteSelf(); }
+      onClose();
+    } catch (e) {
+      toast('Silinemedi');
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="rc-overlay pop-in" style={{ zIndex: 99, alignItems: 'flex-end', padding: 0 }} onClick={(e) => { e.stopPropagation(); onClose(); }}>
+      <div className="rc-sheet" onClick={(e) => e.stopPropagation()} style={{ borderColor: 'rgba(248,113,113,.4)' }}>
+        <div className="rc-row rc-between" style={{ position: 'sticky', top: 0, zIndex: 2, padding: '12px 14px', background: '#121622', borderBottom: `1px solid ${C.border}` }}>
+          <span className="rc-row" style={{ gap: 6, fontWeight: 900, color: '#fecaca' }}><Pencil size={16} /> {name} • Hesap Düzenle</span>
+          <button type="button" onClick={onClose} className="rc-btn rc-btn-dark" style={{ width: 34, height: 34, borderRadius: 10 }}><X size={16} /></button>
+        </div>
+        <div style={{ padding: '12px 14px 28px' }}>
+          {!vals ? (
+            <div style={{ padding: 30, textAlign: 'center', color: C.muted }}>{remote === null ? 'Hesap bulunamadı.' : 'Yükleniyor…'}</div>
+          ) : (
+            <>
+              <button type="button" onClick={fillFromElo} className="rc-btn rc-btn-dark" style={{ width: '100%', padding: '10px 0', marginBottom: 10, color: C.green }}>
+                <Trophy size={14} /> İstatistikleri ELO'ya göre otomatik doldur
+              </button>
+              <div className="rc-grid g2" style={{ gap: 8 }}>
+                {EDIT_FIELDS.map((f) => (
+                  <div key={f.k}>
+                    <div className="rc-mini-label">{f.label}</div>
+                    <input value={vals[f.k]} inputMode="numeric" onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, '').slice(0, 9); setVals((o) => ({ ...o, [f.k]: v })); }} className="rc-input" style={{ fontSize: 16, fontWeight: 800 }} />
+                  </div>
+                ))}
+              </div>
+              <div style={{ fontSize: 11, color: C.dim, marginTop: 8, lineHeight: 1.45 }}>
+                Toplam maç = Galibiyet + Mağlubiyet + Berabere ({num(vals.wins) + num(vals.losses) + num(vals.draws)}), kazanma yüzdesi bunlardan hesaplanır. En Yüksek ELO, ELO'dan düşük olamaz. Lig rozeti ve lig çerçeveleri ELO'ya göre otomatik güncellenir.
+              </div>
+              <label className="rc-row" style={{ gap: 8, marginTop: 12, fontSize: 13, fontWeight: 800, cursor: 'pointer' }}>
+                <input type="checkbox" checked={clearHist} onChange={(e) => setClearHist(e.target.checked)} /> Maç geçmişini de temizle
+              </label>
+              <button type="button" disabled={busy} onClick={save} className="rc-btn rc-btn-gold" style={{ width: '100%', padding: '13px 0', marginTop: 12 }}><Check size={16} /> Kaydet</button>
+
+              <div className="rc-card" style={{ marginTop: 18, padding: 12, borderColor: 'rgba(248,113,113,.45)', background: 'rgba(220,38,38,.06)' }}>
+                <div className="rc-row" style={{ gap: 6, fontWeight: 900, color: '#fca5a5' }}><Trash2 size={15} /> Hesabı Sil</div>
+                <div style={{ fontSize: 12, color: C.muted, marginTop: 4, lineHeight: 1.45 }}>
+                  Altın, ELO, envanter, arkadaşlar ve geçmiş kalıcı olarak silinir; oyuncu oturumdan atılır. Geri alınamaz. Aynı kullanıcı adı sonra yeniden alınabilir.
+                  {target.self ? ' Bu SENİN hesabın.' : ''}
+                </div>
+                <button type="button" disabled={busy} onClick={del} className={`rc-btn ${delStep ? 'rc-btn-danger-solid' : 'rc-btn-danger'}`} style={{ width: '100%', padding: '11px 0', marginTop: 10 }}>
+                  <Trash2 size={15} /> {delStep === 0 ? 'Hesabı Sil' : delStep === 1 ? 'Emin misin? Tekrar dokun' : 'SON ONAY: Kalıcı olarak sil'}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function App() {
