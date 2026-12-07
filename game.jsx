@@ -734,6 +734,14 @@ const USER_KEY_PREFIX = 'royal_chess_user_v1_';
 const LAST_USER_KEY = 'royal_chess_last_user_v1';
 const SESSION_KEY = 'royal_chess_session_v1';
 const ONLINE_ROOM_KEY = 'royal_chess_online_room_v1';
+const activeGameKey = (u) => `royal_chess_active_game_v1_${String(u || '').trim().toLowerCase()}`;
+function loadActiveGame(u) {
+  try {
+    const o = JSON.parse(lsGet(activeGameKey(u)) || 'null');
+    if (o && o.g && o.g.state && o.g.state.b && !o.g.result) return { g: { ...o.g, animMove: null }, c: o.c || { w: 0, b: 0 } };
+  } catch (e) { /* bozuk kayıt yok sayılır */ }
+  return null;
+}
 const USER_MIN = 3;
 const USER_MAX = 16;
 const PASS_MIN = 4;
@@ -1707,18 +1715,35 @@ function PlayTab({ profile, visible, onMatchEnd, adminRef, happyHour, onToggleSo
   const [online, setOnline] = useState(() => { const c = lsGet(ONLINE_ROOM_KEY); return c ? { code: c } : null; });
   useEffect(() => { lsSet(ONLINE_ROOM_KEY, online && online.code ? String(online.code) : ''); }, [online]);
   const [setup, setSetup] = useState({ mode: 'ai', level: 1, tc: 'blitz', color: 'w' });
-  const [game, setGame] = useState(null);
-  const gameRef = useRef(null);
+  const restoredRef = useRef(undefined);
+  if (restoredRef.current === undefined) restoredRef.current = loadActiveGame(username);
+  const restored = restoredRef.current;
+  const [game, setGame] = useState(() => (restored ? restored.g : null));
+  const gameRef = useRef(restored ? restored.g : null);
   const commit = (g) => { gameRef.current = g; setGame(g); };
-  const [clock, setClock] = useState({ w: 0, b: 0 });
-  const clockRef = useRef({ w: 0, b: 0, last: 0 });
+  const [clock, setClock] = useState(() => (restored ? { w: restored.c.w, b: restored.c.b } : { w: 0, b: 0 }));
+  const clockRef = useRef(restored ? { w: restored.c.w, b: restored.c.b, last: Date.now() } : { w: 0, b: 0, last: 0 });
+  const lastSaveRef = useRef(0);
+  const saveActive = () => {
+    const g = gameRef.current;
+    lastSaveRef.current = Date.now();
+    if (g && !g.result) lsSet(activeGameKey(username), JSON.stringify({ g, c: { w: clockRef.current.w, b: clockRef.current.b } }));
+    else lsSet(activeGameKey(username), '');
+  };
+  useEffect(() => { saveActive(); }, [game]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const h = () => saveActive();
+    window.addEventListener('pagehide', h);
+    document.addEventListener('visibilitychange', h);
+    return () => { window.removeEventListener('pagehide', h); document.removeEventListener('visibilitychange', h); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [selected, setSelectedState] = useState(null);
   const selectedRef = useRef(null);
   const setSelected = (v) => { selectedRef.current = v; setSelectedState(v); };
   const [promo, setPromo] = useState(null);
   const [fxList, setFxList] = useState([]);
   const [thinking, setThinking] = useState(false);
-  const [flipped, setFlipped] = useState(false);
+  const [flipped, setFlipped] = useState(() => !!(restored && restored.g.mode === 'ai' && restored.g.playerColor === 'b'));
   const [resultModal, setResultModal] = useState(null);
   const [confirmResign, setConfirmResign] = useState(false);
   const [cinema, setCinema] = useState(null);
@@ -1946,6 +1971,7 @@ function PlayTab({ profile, visible, onMatchEnd, adminRef, happyHour, onToggleSo
         return;
       }
       setClock({ w: c.w, b: c.b });
+      if (now - lastSaveRef.current > 1000) saveActive();
     }, 100);
     return () => clearInterval(id);
   }, []);
