@@ -4318,11 +4318,12 @@ function roomMoveUpdate(r, m, role, elapsed) {
 function roomUndoUpdate(x) {
   if (!x || !x.takeback || x.result || x.moveNo !== x.takeback.moveNo) return null;
   const past = x.past || [];
-  if (!past.length) return null;
-  const snap = past[past.length - 1];
+  const n = x.takeback.n === 2 ? 2 : 1;
+  if (past.length < n || (x.history || []).length < n) return null;
+  const snap = past[past.length - n];
   const undone = x.history[x.history.length - 1];
   return clean({
-    ...snap, past: past.slice(0, -1), moveNo: x.moveNo + 1,
+    ...snap, past: past.slice(0, past.length - n), moveNo: x.moveNo + 1,
     animMove: undone ? { from: undone.to, to: undone.from } : null,
     takeback: null, takebackResult: { by: x.takeback.by, ok: true, at: Date.now() }, updatedAt: Date.now(),
   });
@@ -4753,8 +4754,10 @@ function OnlineMatch({ code, username, profile, onLeave, onMatchEnd, onAbandon, 
     if (!r || r.status !== 'playing' || r.result || role === 'spec' || r.takeback) return;
     const used = (r.takebacks && r.takebacks[role]) || 0;
     if (used >= TAKEBACK_LIMIT) { showNotice(`Bu maçtaki geri alma hakların bitti (${TAKEBACK_LIMIT}/${TAKEBACK_LIMIT})`, 'bad'); return; }
-    if (r.state.turn === role || !(r.past || []).length || !r.history.length) { showNotice('Yalnızca son hamleni, rakip oynamadan geri alabilirsin', 'info'); return; }
-    updateDoc(roomRef(code), { takeback: { by: role, moveNo: r.moveNo, at: Date.now() }, [`takebacks.${role}`]: used + 1, updatedAt: Date.now() })
+    const n = r.state.turn === role ? 2 : 1;
+    const myMoves = (r.history || []).filter((h) => h.color === role).length;
+    if (!myMoves || (r.past || []).length < n || (r.history || []).length < n) { showNotice('Geri alınacak hamlen yok', 'info'); return; }
+    updateDoc(roomRef(code), { takeback: { by: role, moveNo: r.moveNo, at: Date.now(), n }, [`takebacks.${role}`]: used + 1, updatedAt: Date.now() })
       .catch(() => showNotice('İstek gönderilemedi', 'bad'));
   };
   const answerTakeback = (accept) => {
@@ -4993,7 +4996,7 @@ function OnlineMatch({ code, username, profile, onLeave, onMatchEnd, onAbandon, 
           <div className="rc-modal" style={{ maxWidth: 350, textAlign: 'center', borderColor: 'rgba(245,197,66,.5)' }}>
             <div style={{ width: 56, height: 56, margin: '0 auto 10px', borderRadius: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(245,197,66,.14)', border: '1px solid rgba(245,197,66,.4)', color: C.gold }}><Undo2 size={28} /></div>
             <div style={{ fontWeight: 900, fontSize: 18 }}>Geri Alma İsteği</div>
-            <div style={{ fontSize: 14, color: C.text, marginTop: 8 }}>Rakip son hamleyi geri almak istiyor.</div>
+            <div style={{ fontSize: 14, color: C.text, marginTop: 8 }}>{room.takeback.n === 2 ? 'Rakip son hamlesini geri almak istiyor (senin cevap hamlen de geri alınır).' : 'Rakip son hamlesini geri almak istiyor.'}</div>
             <div className="rc-grid g2" style={{ marginTop: 16 }}>
               <button type="button" onClick={() => answerTakeback(false)} className="rc-btn rc-btn-danger" style={{ padding: '12px 0' }}><X size={16} /> Reddet</button>
               <button type="button" onClick={() => answerTakeback(true)} className="rc-btn rc-btn-gold" style={{ padding: '12px 0' }}><Check size={16} /> Kabul Et</button>
