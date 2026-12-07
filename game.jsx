@@ -1496,7 +1496,7 @@ function BoardOverlay({ kind }) {
   return null;
 }
 
-const Board = memo(function Board({ board, flipped, selected, targets, lastMove, animMove, checkSq, setKey, boardKey, onSquare, moveNo, fxList, mateAnim }) {
+const Board = memo(function Board({ board, flipped, selected, targets, lastMove, animMove, checkSq, setKey, setKeyB, boardKey, onSquare, moveNo, fxList, mateAnim }) {
   const ref = useRef(null);
   const [w, setW] = useState(0);
   useEffect(() => {
@@ -1543,7 +1543,7 @@ const Board = memo(function Board({ board, flipped, selected, targets, lastMove,
           {dr === 7 && <span className="coord coord-f" style={{ color: light ? theme.lt : theme.dt }}>{'abcdefgh'[c]}</span>}
           {p && (
             <div key={anim ? `a${moveNo}` : 'st'} className={`piece-holder ${anim ? 'piece-anim' : ''} ${mateAnim && mateAnim.sq === s ? `king-${mateAnim.type}` : ''}`} style={anim || undefined}>
-              <PieceSVG piece={p} setKey={setKey} />
+              <PieceSVG piece={p} setKey={setKeyB && p[0] === 'b' ? setKeyB : setKey} />
             </div>
           )}
           {isTarget && (p ? <div className="target-ring" style={{ '--ring': theme.ring }} /> : <div className="target-dot" style={{ background: theme.dot }} />)}
@@ -1619,7 +1619,7 @@ const ItemPreview = memo(function ItemPreview({ item, compact }) {
 /* =====================================================================
    9) OYNA SEKMESİ
    ===================================================================== */
-function PlayerBar({ name, sub, icon: Icon, active, clockMs, showClock, captured, advantage, setKey, thinking, color }) {
+function PlayerBar({ name, sub, icon: Icon, active, clockMs, showClock, captured, advantage, setKey, setKeyB, thinking, color }) {
   const low = showClock && clockMs < 20000;
   return (
     <div className="rc-row" style={{ gap: 10, padding: '8px 2px' }}>
@@ -1641,7 +1641,7 @@ function PlayerBar({ name, sub, icon: Icon, active, clockMs, showClock, captured
         <div className="rc-row" style={{ height: 16, marginTop: 2 }}>
           {captured.map((p, i) => (
             <div key={i} style={{ width: 15, height: 15, marginRight: -4 }}>
-              <PieceSVG piece={p} setKey={setKey} />
+              <PieceSVG piece={p} setKey={setKeyB && p[0] === 'b' ? setKeyB : setKey} />
             </div>
           ))}
           {advantage > 0 && <span style={{ fontSize: 11, color: C.muted, marginLeft: 8, fontWeight: 700 }}>+{advantage}</span>}
@@ -4422,7 +4422,7 @@ function OnlineLobby({ username, profile, tcId, penaltyLeft, onEnter }) {
     );
   }
 
-  const seat = { id: uid(username), name: username, elo: profile.elo };
+  const seat = { id: uid(username), name: username, elo: profile.elo, set: ITEM_BY_ID[profile.equipped.pieces].key, fx: ITEM_BY_ID[profile.equipped.effects].key };
   const create = async () => {
     setErr('');
     if (penaltyLeft > 0) { setErr(`Maç Terk Cezası: ${fmtSec(penaltyLeft)} sonra oda kurabilirsin.`); return; }
@@ -4544,6 +4544,8 @@ function OnlineMatch({ code, username, profile, onLeave, onMatchEnd, onAbandon, 
   const moveListRef = useRef(null);
 
   const piecesKey = ITEM_BY_ID[profile.equipped.pieces].key;
+  const setW = (room && room.white && room.white.set && SETS[room.white.set]) ? room.white.set : piecesKey;
+  const setB = (room && room.black && room.black.set && SETS[room.black.set]) ? room.black.set : piecesKey;
   const boardKey = ITEM_BY_ID[profile.equipped.boards].key;
   const fxKey = ITEM_BY_ID[profile.equipped.effects].key;
   const role = room ? (room.white && room.white.id === myId ? 'w' : room.black && room.black.id === myId ? 'b' : 'spec') : 'spec';
@@ -4555,10 +4557,16 @@ function OnlineMatch({ code, username, profile, onLeave, onMatchEnd, onAbandon, 
     setNotice({ text, tone: tone || 'info', id: Date.now() });
     noticeTimer.current = setTimeout(() => setNotice(null), ms || 2400);
   };
+  const seatFx = (r, color) => {
+    const st = r && (color === 'w' ? r.white : r.black);
+    return st && st.fx && st.fx !== 'none' ? st.fx : null;
+  };
   const spawnFx = (type, sq, big) => {
     if (!type || type === 'none' || sq < 0) return;
     const id = Math.random().toString(36).slice(2);
-    setFxList((l) => [...l, { id, type, sq, big, parts: makeParts(type, big) }]);
+    let parts;
+    try { parts = makeParts(type, big); } catch (e) { parts = makeParts('hit', big); }
+    setFxList((l) => [...l, { id, type, sq, big, parts }]);
     setTimeout(() => setFxList((l) => l.filter((f) => f.id !== id)), big ? 3300 : 1150);
   };
 
@@ -4591,7 +4599,8 @@ function OnlineMatch({ code, username, profile, onLeave, onMatchEnd, onAbandon, 
       cine = win ? 'victory' : 'defeat';
       setMateAnim({ sq: kSq, type: win ? 'shatter' : 'ash' });
       spawnFx(win ? 'shards' : 'ash', kSq, true);
-      if (win && myRole !== 'spec' && fxKey !== 'none') spawnFx(fxKey, kSq, true);
+      const winFx = seatFx(r, res.winner) || (win && myRole !== 'spec' && fxKey !== 'none' ? fxKey : null);
+      if (winFx) spawnFx(winFx, kSq, true);
       const cid = Date.now();
       setCinema({ type: cine, id: cid });
       setTimeout(() => setCinema((c) => (c && c.id === cid ? null : c)), CINEMA_MS);
@@ -4609,6 +4618,7 @@ function OnlineMatch({ code, username, profile, onLeave, onMatchEnd, onAbandon, 
   };
 
   api.current.spawnFx = spawnFx;
+  api.current.seatFx = seatFx;
   api.current.handleResult = handleResult;
   api.current.showNotice = showNotice;
   api.current.fxKey = fxKey;
@@ -4644,7 +4654,8 @@ function OnlineMatch({ code, username, profile, onLeave, onMatchEnd, onAbandon, 
             }
             if (san.includes('x')) {
               const k = api.current.fxKey;
-              api.current.spawnFx(last.color === myRole && k !== 'none' ? k : 'hit', last.to, false);
+              const moverFx = api.current.seatFx(r, last.color);
+              api.current.spawnFx(moverFx || (last.color === myRole && k !== 'none' ? k : 'hit'), last.to, false);
             }
           }
         }
@@ -4914,7 +4925,7 @@ function OnlineMatch({ code, username, profile, onLeave, onMatchEnd, onAbandon, 
         </div>
       ) : (
         <>
-          <PlayerBar {...seatInfo(topColor)} color={topColor} active={isActive(topColor)} clockMs={remaining(room, topColor)} showClock={!!room.tcMs} captured={sortCaps(room.captured[topColor])} advantage={topColor === 'w' ? matW - matB : matB - matW} setKey={piecesKey} thinking={false} />
+          <PlayerBar {...seatInfo(topColor)} color={topColor} active={isActive(topColor)} clockMs={remaining(room, topColor)} showClock={!!room.tcMs} captured={sortCaps(room.captured[topColor])} advantage={topColor === 'w' ? matW - matB : matB - matW} setKey={setW} setKeyB={setB} thinking={false} />
           <Board
             board={room.state.b}
             flipped={flipped}
@@ -4924,13 +4935,14 @@ function OnlineMatch({ code, username, profile, onLeave, onMatchEnd, onAbandon, 
             animMove={room.animMove}
             mateAnim={mateAnim}
             checkSq={checkSq}
-            setKey={piecesKey}
+            setKey={setW}
+            setKeyB={setB}
             boardKey={boardKey}
             onSquare={onSquare}
             moveNo={room.moveNo}
             fxList={fxList}
           />
-          <PlayerBar {...seatInfo(bottomColor)} color={bottomColor} active={isActive(bottomColor)} clockMs={remaining(room, bottomColor)} showClock={!!room.tcMs} captured={sortCaps(room.captured[bottomColor])} advantage={bottomColor === 'w' ? matW - matB : matB - matW} setKey={piecesKey} thinking={false} />
+          <PlayerBar {...seatInfo(bottomColor)} color={bottomColor} active={isActive(bottomColor)} clockMs={remaining(room, bottomColor)} showClock={!!room.tcMs} captured={sortCaps(room.captured[bottomColor])} advantage={bottomColor === 'w' ? matW - matB : matB - matW} setKey={setW} setKeyB={setB} thinking={false} />
 
           <div ref={moveListRef} className="rc-card rc-scroll-x" style={{ padding: '8px 10px', minHeight: 36, alignItems: 'center', fontSize: 12 }}>
             {pairs.length === 0 && <span style={{ color: C.dim }}>{role === 'spec' ? 'Canlı izliyorsun — hamleler burada akacak…' : 'Hamleler burada görünecek…'}</span>}
