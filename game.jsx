@@ -733,6 +733,7 @@ const ACCOUNTS_KEY = 'royal_chess_accounts_v1';
 const USER_KEY_PREFIX = 'royal_chess_user_v1_';
 const LAST_USER_KEY = 'royal_chess_last_user_v1';
 const SESSION_KEY = 'royal_chess_session_v1';
+const ONLINE_ROOM_KEY = 'royal_chess_online_room_v1';
 const USER_MIN = 3;
 const USER_MAX = 16;
 const PASS_MIN = 4;
@@ -1703,7 +1704,8 @@ function fmtSec(ms) {
 }
 
 function PlayTab({ profile, visible, onMatchEnd, adminRef, happyHour, onToggleSound, penaltyUntil, onAbandon, username }) {
-  const [online, setOnline] = useState(null);
+  const [online, setOnline] = useState(() => { const c = lsGet(ONLINE_ROOM_KEY); return c ? { code: c } : null; });
+  useEffect(() => { lsSet(ONLINE_ROOM_KEY, online && online.code ? String(online.code) : ''); }, [online]);
   const [setup, setSetup] = useState({ mode: 'ai', level: 1, tc: 'blitz', color: 'w' });
   const [game, setGame] = useState(null);
   const gameRef = useRef(null);
