@@ -4642,7 +4642,7 @@ function OnlineMatch({ code, username, profile, onLeave, onMatchEnd, onAbandon, 
   const remaining = (r, side) => {
     if (!r || !r.tcMs) return 0;
     const base = r.clock[side] || 0;
-    if (r.status !== 'playing' || r.result || r.state.turn !== side) return base;
+    if (r.status !== 'playing' || r.result || r.state.turn !== side || (r.history || []).length === 0) return base;
     return base - (Date.now() - recvRef.current);
   };
   useEffect(() => {
@@ -4686,7 +4686,8 @@ function OnlineMatch({ code, username, profile, onLeave, onMatchEnd, onAbandon, 
   // ---- Hamle gönder (anında yerel gösterim + Firestore)
   const sendMove = (m) => {
     const r = roomCur.current;
-    const data = roomMoveUpdate(r, m, roleRef.current, Date.now() - recvRef.current);
+    const elapsed = (r && (r.history || []).length === 0) ? 0 : Date.now() - recvRef.current;
+    const data = roomMoveUpdate(r, m, roleRef.current, elapsed);
     if (!data) return;
     updateDoc(roomRef(code), data).catch(() => api.current.showNotice('Hamle gönderilemedi — bağlantını kontrol et', 'bad'));
     setSelected(null);
