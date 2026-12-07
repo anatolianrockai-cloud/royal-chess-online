@@ -732,6 +732,7 @@ const PIECE_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const ACCOUNTS_KEY = 'royal_chess_accounts_v1';
 const USER_KEY_PREFIX = 'royal_chess_user_v1_';
 const LAST_USER_KEY = 'royal_chess_last_user_v1';
+const SESSION_KEY = 'royal_chess_session_v1';
 const USER_MIN = 3;
 const USER_MAX = 16;
 const PASS_MIN = 4;
@@ -4407,6 +4408,7 @@ function OnlineLobby({ username, profile, tcId, penaltyLeft, onEnter }) {
   const join = async (code, spectate) => {
     setErr('');
     if (!/^\d{4}$/.test(code)) { setErr('Oda kodu 4 haneli olmalı.'); return; }
+    if (!spectate && penaltyLeft > 0) { setErr(`Maç Terk Cezası: ${fmtSec(penaltyLeft)} sonra oyuncu olarak katılabilirsin. Maçı izlemek için "İzle" kullan.`); return; }
     setBusy(`join${code}`);
     const r = await joinRoom(code, seat, spectate, penaltyLeft <= 0);
     setBusy(null);
@@ -5196,7 +5198,8 @@ function AuthScreen({ onAuth, initialMsg }) {
 }
 
 export default function App() {
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(() => lsGet(SESSION_KEY) || null);
+  useEffect(() => { lsSet(SESSION_KEY, user || ''); }, [user]);
   const [authMsg, setAuthMsg] = useState('');
   if (!user) return <AuthScreen key={authMsg} initialMsg={authMsg} onAuth={(n) => { setAuthMsg(''); setUser(n); }} />;
   return <Game key={lc(user)} username={user} onLogout={(msg) => { setAuthMsg(typeof msg === 'string' ? msg : ''); setUser(null); }} />;
