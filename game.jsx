@@ -836,7 +836,8 @@ const DEFAULT_PROFILE = {
   privacy: { inv: 'public', history: 'public' },
   giftCrates: [],
   history: [],
-  stats: { wins: 0, losses: 0, draws: 0, pvp: 0, goldEarned: 0, crates: 0, bestElo: START_ELO, ads: 0 },
+  stats: { wins: 0, losses: 0, draws: 0, pvp: 0, goldEarned: 0, crates: 0, bestElo: START_ELO, ads: 0, ow: 0, ol: 0, od: 0, bestBot: START_ELO },
+  botElo: START_ELO,
   sound: true,
   happyHour: false,
   penaltyUntil: 0,
@@ -873,6 +874,8 @@ function normalizeProfile(d, name) {
   });
   if (typeof p.gold !== 'number' || isNaN(p.gold)) p.gold = base.gold;
   if (typeof p.elo !== 'number' || isNaN(p.elo)) p.elo = base.elo;
+  if (typeof p.botElo !== 'number' || isNaN(p.botElo)) p.botElo = START_ELO;
+  p.botElo = Math.max(MIN_ELO, p.botElo);
   p.elo = Math.max(MIN_ELO, p.elo);
   p.nick = name || p.nick;
   p.status = ['active', 'suspicious', 'banned'].includes(d.status) ? d.status : 'active';
@@ -991,6 +994,26 @@ function rollRarity(odds) {
 
 function pickFrom(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
+}
+
+/* Admin ELO ayarı: istatistikleri ELO ile tutarlı üretir (galibiyet/mağlubiyet/beraberlik, en iyi ELO, kazanılan Altın) */
+function statsForElo(elo) {
+  const e = Math.max(MIN_ELO, Math.round(elo));
+  let wins, losses, draws;
+  if (e <= START_ELO) {
+    const games = Math.round((START_ELO - e) / 6) + (e === START_ELO ? 0 : 6);
+    wins = Math.round(games * 0.36);
+    draws = Math.round(games * 0.08);
+    losses = Math.max(0, games - wins - draws);
+  } else {
+    const wr = Math.min(0.78, Math.max(0.52, 0.5 + (e - START_ELO) / 6000));
+    const net = (e - START_ELO) / 14;
+    const games = Math.max(10, Math.round(net / (2 * wr - 0.92)));
+    wins = Math.round(games * wr);
+    draws = Math.round(games * 0.08);
+    losses = Math.max(0, games - wins - draws);
+  }
+  return { wins, losses, draws, bestElo: e, goldEarned: wins * 100 + draws * 20 + losses * 5 };
 }
 
 function rankTitle(elo) {
@@ -2174,7 +2197,7 @@ function PlayTab({ profile, visible, onMatchEnd, adminRef, happyHour, onToggleSo
     onAbandon();
     if (kind === 'exit') {
       exitGame();
-      if (r) showNotice(`Maçı terk ettin: ELO ${r.oldElo} → ${r.newElo} (${r.eloDelta} ELO) • 60 sn ceza`, 'bad', 4200);
+      if (r) showNotice(`Maçı terk ettin: Bot Puanı ${r.oldElo} → ${r.newElo} (${r.eloDelta}) • 60 sn ceza`, 'bad', 4200);
     }
   };
 
@@ -2240,7 +2263,8 @@ function PlayTab({ profile, visible, onMatchEnd, adminRef, happyHour, onToggleSo
   };
 
   const abandonLv = game ? BOT_LEVELS[game.level] : null;
-  const abandonNewElo = abandonLv ? Math.max(MIN_ELO, profile.elo + calcEloDelta(profile.elo, abandonLv.elo, 0)) : profile.elo;
+  const myBot = profile.botElo || START_ELO;
+  const abandonNewElo = abandonLv ? Math.max(MIN_ELO, myBot + calcEloDelta(myBot, abandonLv.elo, 0)) : myBot;
   const overlays = (
     <>
       {cinema && <MateCinematic key={cinema.id} type={cinema.type} />}
@@ -2281,13 +2305,13 @@ function PlayTab({ profile, visible, onMatchEnd, adminRef, happyHour, onToggleSo
             </div>
             <div style={{ fontWeight: 900, fontSize: 18 }}>{abandonAsk === 'exit' ? 'Maçtan Çık' : 'Pes Et'}</div>
             <div style={{ fontSize: 14, color: C.text, marginTop: 8, lineHeight: 1.5 }}>
-              Maçı terk edersen hükmen mağlup sayılırsın, ELO puanın düşer ve 60 saniye maç cezası alırsın. Emin misin?
+              Maçı terk edersen hükmen mağlup sayılırsın, Bot Puanın düşer ve 60 saniye maç cezası alırsın. Emin misin?
             </div>
             <div className="rc-stat" style={{ marginTop: 12 }}>
-              <div className="rc-stat-label">ELO</div>
+              <div className="rc-stat-label">Bot Puanı</div>
               <div className="rc-row rc-center" style={{ gap: 6, fontSize: 18, fontWeight: 900, fontVariantNumeric: 'tabular-nums' }}>
-                <span style={{ color: C.muted }}>{profile.elo}</span><span style={{ color: C.dim }}>→</span><span style={{ color: C.red }}>{abandonNewElo}</span>
-                <span style={{ fontSize: 13, color: C.red }}>({abandonNewElo - profile.elo} ELO)</span>
+                <span style={{ color: C.muted }}>{myBot}</span><span style={{ color: C.dim }}>→</span><span style={{ color: C.red }}>{abandonNewElo}</span>
+                <span style={{ fontSize: 13, color: C.red }}>({abandonNewElo - myBot})</span>
               </div>
             </div>
             <div className="rc-grid g2" style={{ marginTop: 16 }}>
@@ -2339,7 +2363,7 @@ function PlayTab({ profile, visible, onMatchEnd, adminRef, happyHour, onToggleSo
           <Label>Mod</Label>
           <div className="rc-grid g3">
             {[
-              { id: 'ai', name: 'Yapay Zeka', sub: 'Altın & ELO kazan', icon: Bot },
+              { id: 'ai', name: 'Yapay Zeka', sub: 'Altın & Bot Puanı', icon: Bot },
               { id: 'pvp', name: 'Arkadaşınla', sub: 'Aynı ekranda 2 kişi', icon: Users },
               { id: 'online', name: 'Online Oda', sub: 'Kodla bağlan + izle', icon: Globe },
             ].map((m) => (
@@ -2371,7 +2395,7 @@ function PlayTab({ profile, visible, onMatchEnd, adminRef, happyHour, onToggleSo
                       <Coins size={13} /> +{lv.reward * mult} Altın
                       {happyHour && <span className="rc-2x" style={{ padding: '1px 5px', fontSize: 9 }}>2X</span>}
                     </div>
-                    <div style={{ fontSize: 11, color: C.green, marginTop: 4, fontWeight: 800 }}>Galibiyet: +{calcEloDelta(profile.elo, lv.elo, 1)} ELO</div>
+                    <div style={{ fontSize: 11, color: C.green, marginTop: 4, fontWeight: 800 }}>Galibiyet: +{calcEloDelta(profile.botElo || START_ELO, lv.elo, 1)} Bot Puanı</div>
                   </button>
                 ))}
               </div>
@@ -2408,6 +2432,7 @@ function PlayTab({ profile, visible, onMatchEnd, adminRef, happyHour, onToggleSo
             Galibiyet: zorluğa göre <b style={{ color: C.gold }}>+25 / +60 / +120 / +250</b> • Beraberlik <b style={{ color: C.gold }}>+{DRAW_REWARD}</b> • Yenilgi <b style={{ color: C.gold }}>+{LOSS_REWARD}</b>
             {happyHour && <span style={{ color: C.gold }}> • Happy Hour: tüm ödüller ×2</span>}
             <div style={{ marginTop: 4 }}>Online: Galibiyet <b style={{ color: C.gold }}>+{ONLINE_REWARD.win}</b> • Beraberlik <b style={{ color: C.gold }}>+{ONLINE_REWARD.draw}</b> • Yenilgi <b style={{ color: C.gold }}>+{ONLINE_REWARD.loss}</b>, ELO rakibinin ELO'suna göre.</div>
+            <div style={{ marginTop: 4 }}><b style={{ color: C.text }}>ELO yalnızca online maçlarda</b> değişir ve sıralamayı belirler. Bot maçları ayrı <b style={{ color: C.text }}>Bot Puanı</b> verir (şu an {profile.botElo || START_ELO}).</div>
           </div>
 
           {penaltyLeft > 0 && (
@@ -2623,7 +2648,7 @@ function PlayTab({ profile, visible, onMatchEnd, adminRef, happyHour, onToggleSo
                     {resultModal.doubled && <div className="rc-2x" style={{ margin: '4px auto 0', fontSize: 9, padding: '1px 6px', width: 'fit-content' }}>2X UYGULANDI</div>}
                   </div>
                   <div className="rc-stat">
-                    <div className="rc-stat-label">ELO</div>
+                    <div className="rc-stat-label">{resultModal.kind === 'bot' ? 'Bot Puanı' : 'ELO'}</div>
                     <div className="rc-row rc-center" style={{ gap: 6, fontSize: 20, fontWeight: 900, fontVariantNumeric: 'tabular-nums' }}>
                       <span style={{ color: C.muted }}>{resultModal.oldElo}</span>
                       <span style={{ color: C.dim }}>→</span>
@@ -2631,7 +2656,7 @@ function PlayTab({ profile, visible, onMatchEnd, adminRef, happyHour, onToggleSo
                     </div>
                     <div className="rc-row rc-center" style={{ gap: 4, fontSize: 13, fontWeight: 900, marginTop: 3, color: resultModal.eloDelta > 0 ? C.green : resultModal.eloDelta < 0 ? C.red : C.muted }}>
                       {resultModal.eloDelta > 0 ? <TrendingUp size={14} /> : resultModal.eloDelta < 0 ? <TrendingDown size={14} /> : <Minus size={14} />}
-                      ({resultModal.eloDelta > 0 ? '+' : ''}{resultModal.eloDelta} ELO)
+                      ({resultModal.eloDelta > 0 ? '+' : ''}{resultModal.eloDelta}{resultModal.kind === 'bot' ? '' : ' ELO'})
                     </div>
                   </div>
                 </div>
@@ -3107,6 +3132,8 @@ function ProfileTab({ profile, onToggleSound, onReset, onLogout, onEdit, onView,
     { label: 'Berabere', value: s.draws, icon: Minus, color: '#a1a1aa' },
     { label: 'Kazanma %', value: `%${wr}`, icon: Target },
     { label: 'En Yüksek ELO', value: s.bestElo, icon: Award, color: C.gold },
+    { label: 'Online G / M / B', value: `${s.ow || 0}/${s.ol || 0}/${s.od || 0}`, icon: Globe, color: '#60a5fa' },
+    { label: 'Bot Puanı', value: profile.botElo || START_ELO, icon: Bot, color: '#c4b5fd' },
     { label: 'Kazanılan Altın', value: fmtNum(s.goldEarned), icon: Coins, color: C.gold },
     { label: 'Açılan Kasa', value: s.crates, icon: Package },
     { label: 'İzlenen Reklam', value: s.ads, icon: Tv },
@@ -3165,7 +3192,7 @@ function ProfileTab({ profile, onToggleSound, onReset, onLogout, onEdit, onView,
               </div>
               {isAI && (
                 <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 900, color: h.eloDelta >= 0 ? C.green : C.red }}>{h.eloDelta >= 0 ? '+' : ''}{h.eloDelta}</div>
+                  <div style={{ fontSize: 13, fontWeight: 900, color: h.eloDelta >= 0 ? C.green : C.red }}>{h.eloDelta >= 0 ? '+' : ''}{h.eloDelta}<span style={{ fontSize: 9, color: C.dim, marginLeft: 2 }}>{h.kind === 'bot' || (h.mode === 'ai' && h.kind !== 'elo') ? 'BP' : 'ELO'}</span></div>
                   <div className="rc-row" style={{ gap: 2, justifyContent: 'flex-end', fontSize: 11, color: C.gold, fontWeight: 800 }}><Coins size={10} />+{h.gold}{h.doubled ? ' (2X)' : ''}</div>
                 </div>
               )}
@@ -3264,6 +3291,7 @@ function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adm
   const [tab, setTab] = useState('players');
   const [q, setQ] = useState('');
   const [amount, setAmount] = useState('1000');
+  const [eloIn, setEloIn] = useState('2500');
   const [crateSel, setCrateSel] = useState('royal');
   const [confirmReset, setConfirmReset] = useState(false);
   const [tick, setTick] = useState(0);
@@ -3353,6 +3381,17 @@ function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adm
     else if (p.user) { updateStoredProfile(p.name, (u) => ({ ...u, status: next })); bump(); }
     else setProfile((pr) => ({ ...pr, players: pr.players.map((x) => (x.id === p.id ? { ...x, status: next } : x)) }));
   };
+  const setElo = (p) => {
+    const v = Math.max(MIN_ELO, Math.min(99999, parseInt(eloIn || '0', 10) || 0));
+    const g = statsForElo(v);
+    if (p.self) setProfile((pr) => ({ ...pr, elo: v, stats: { ...pr.stats, ...g } }));
+    else if (p.cloud) cloudPatch(p, { elo: v, 'stats.wins': g.wins, 'stats.losses': g.losses, 'stats.draws': g.draws, 'stats.bestElo': g.bestElo, 'stats.goldEarned': g.goldEarned });
+    else if (p.user) { updateStoredProfile(p.name, (u) => ({ ...u, elo: v, stats: { ...u.stats, ...g } })); bump(); }
+    else setProfile((pr) => ({ ...pr, players: pr.players.map((x) => (x.id === p.id ? { ...x, elo: v } : x)) }));
+    addLog(`${p.self ? 'Kendi hesabının' : `${p.nick} oyuncusunun`} ELO'su ${v} yapıldı`);
+    toast(`ELO ${v} yapıldı → ${p.self ? 'Sen' : p.nick}`);
+    Sound.coin();
+  };
   const clearPenalty = (p) => {
     if (p.self) setProfile((pr) => ({ ...pr, penaltyUntil: 0 }));
     else if (p.cloud) cloudPatch(p, { penaltyUntil: 0 });
@@ -3414,6 +3453,10 @@ function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adm
                   <input value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric" className="rc-input" />
                 </div>
                 <div>
+                  <div className="rc-mini-label">Ayarlanacak ELO</div>
+                  <input value={eloIn} onChange={(e) => setEloIn(e.target.value.replace(/[^0-9]/g, '').slice(0, 5))} inputMode="numeric" className="rc-input" />
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
                   <div className="rc-mini-label">Yollanacak kasa</div>
                   <select value={crateSel} onChange={(e) => setCrateSel(e.target.value)} className="rc-input">
                     {CRATES.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -3446,7 +3489,11 @@ function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adm
                           <StIcon size={11} /> {st.name}
                         </button>
                       </div>
-                      <div className="rc-grid g3" style={{ gap: 6, marginTop: 8 }}>
+                      <div className="rc-grid g2" style={{ gap: 6, marginTop: 8 }}>
+                        <button type="button" onClick={() => setElo(p)} className="rc-btn rc-btn-small" style={{ background: 'rgba(74,222,128,.12)', color: C.green, border: '1px solid rgba(74,222,128,.35)' }}><Trophy size={12} /> ELO'yu {Math.max(MIN_ELO, parseInt(eloIn || '0', 10) || 0)} Yap</button>
+                        <button type="button" onClick={() => { if (p.cloud && adminOpenProfile) adminOpenProfile(p.docId); else if (p.self && adminOpenProfile) adminOpenProfile(uid(username)); }} disabled={!p.cloud && !p.self} className="rc-btn rc-btn-small rc-btn-dark"><Eye size={12} /> Profil</button>
+                      </div>
+                      <div className="rc-grid g3" style={{ gap: 6, marginTop: 6 }}>
                         <button type="button" onClick={() => sendGold(p)} className="rc-btn rc-btn-small" style={{ background: 'rgba(245,197,66,.14)', color: C.gold, border: '1px solid rgba(245,197,66,.35)' }}><Send size={12} /> Altın Yolla</button>
                         <button type="button" onClick={() => sendCrate(p)} className="rc-btn rc-btn-small" style={{ background: 'rgba(196,181,253,.14)', color: '#c4b5fd', border: '1px solid rgba(196,181,253,.35)' }}><Gift size={12} /> Kasa Yolla</button>
                         <button
@@ -3466,8 +3513,7 @@ function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adm
                         </div>
                       )}
                       {p.cloud && (
-                        <div className="rc-grid g3" style={{ gap: 6, marginTop: 6 }}>
-                          <button type="button" onClick={() => { if (adminOpenProfile) adminOpenProfile(p.docId); }} className="rc-btn rc-btn-small rc-btn-dark"><Eye size={12} /> Profil</button>
+                        <div className="rc-grid g2" style={{ gap: 6, marginTop: 6 }}>
                           <button type="button" disabled={!p.hasPhoto} onClick={() => { cloudPatch(p, { avatar: { t: 'none' } }); addLog(`${p.nick} profil fotoğrafı kaldırıldı`); toast('Fotoğraf kaldırıldı'); }} className="rc-btn rc-btn-small rc-btn-dark"><Camera size={12} /> Foto Sil</button>
                           <button type="button" onClick={() => { const m = p.mutedUntil > nowA; cloudPatch(p, { mutedUntil: m ? 0 : Date.now() + 3600000 }); addLog(`${p.nick} sohbet ${m ? 'susturması kaldırıldı' : '1 saat susturuldu'}`); toast(m ? 'Susturma kaldırıldı' : '1 saat susturuldu'); }} className="rc-btn rc-btn-small rc-btn-dark" style={p.mutedUntil > nowA ? { color: C.gold } : undefined}><VolumeX size={12} /> {p.mutedUntil > nowA ? 'Sesi Aç' : 'Sustur'}</button>
                         </div>
@@ -4094,7 +4140,7 @@ function Game({ username, onLogout }) {
 
   const onMatchEnd = useCallback((info) => {
     const p = profileRef.current;
-    let eloDelta = 0, gold = 0;
+    let eloDelta = 0, gold = 0, botDelta = 0;
     if (info.settleKey && (p.onlineSettled || []).includes(info.settleKey)) return null;
     const doubled = !!happyRef.current && (info.mode === 'ai' || info.mode === 'online');
     if (info.mode === 'online') {
@@ -4105,7 +4151,8 @@ function Game({ username, onLogout }) {
     } else if (info.mode === 'ai') {
       const lv = BOT_LEVELS[info.level];
       const score = info.outcome === 'win' ? 1 : info.outcome === 'draw' ? 0.5 : 0;
-      eloDelta = calcEloDelta(p.elo, lv.elo, score);
+      // Bot maçları gerçek ELO'yu değiştirmez; ayrı "Bot Puanı" işler
+      botDelta = Math.max(MIN_ELO, p.botElo + calcEloDelta(p.botElo, lv.elo, score)) - p.botElo;
       gold = info.abandon ? 0 : info.outcome === 'win' ? lv.reward : info.outcome === 'draw' ? DRAW_REWARD : LOSS_REWARD;
       if (doubled) gold *= 2;
     }
@@ -4113,23 +4160,35 @@ function Game({ username, onLogout }) {
     eloDelta = newElo - p.elo;
     const entry = {
       id: Date.now() + Math.random(), date: Date.now(), mode: info.mode, level: info.level, tc: info.tc, outcome: info.outcome,
-      reason: info.reason, moves: info.moves, eloFrom: p.elo, eloDelta, gold, doubled, color: info.color, opp: info.oppName || null,
+      reason: info.reason, moves: info.moves, eloFrom: info.mode === 'ai' ? p.botElo : p.elo, eloDelta: info.mode === 'ai' ? botDelta : eloDelta,
+      kind: info.mode === 'ai' ? 'bot' : 'elo', gold, doubled, color: info.color, opp: info.oppName || null,
     };
     setProfile((prev) => {
       const elo = Math.max(MIN_ELO, prev.elo + eloDelta);
+      const botElo = Math.max(MIN_ELO, (prev.botElo || START_ELO) + botDelta);
       const st = { ...prev.stats };
       if (info.mode === 'ai' || info.mode === 'online') {
         if (info.outcome === 'win') st.wins += 1;
         else if (info.outcome === 'loss') st.losses += 1;
         else st.draws += 1;
       } else st.pvp += 1;
+      if (info.mode === 'online') {
+        if (info.outcome === 'win') st.ow = (st.ow || 0) + 1;
+        else if (info.outcome === 'loss') st.ol = (st.ol || 0) + 1;
+        else st.od = (st.od || 0) + 1;
+      }
+      st.bestBot = Math.max(st.bestBot || START_ELO, botElo);
       st.goldEarned += gold;
       st.bestElo = Math.max(st.bestElo, elo);
       const settled = info.settleKey ? [info.settleKey, ...(prev.onlineSettled || [])].slice(0, 40) : prev.onlineSettled;
-      return { ...prev, gold: prev.gold + gold, elo, stats: st, history: [entry, ...prev.history].slice(0, 50), onlineSettled: settled };
+      return { ...prev, gold: prev.gold + gold, elo, botElo, stats: st, history: [entry, ...prev.history].slice(0, 50), onlineSettled: settled };
     });
     if (gold > 0) { floater(gold); setTimeout(() => Sound.coin(), 600); }
-    return { eloDelta, gold, newElo, oldElo: p.elo, doubled };
+    if (info.mode === 'ai') {
+      const nb = Math.max(MIN_ELO, (p.botElo || START_ELO) + botDelta);
+      return { eloDelta: botDelta, gold, newElo: nb, oldElo: p.botElo || START_ELO, doubled, kind: 'bot' };
+    }
+    return { eloDelta, gold, newElo, oldElo: p.elo, doubled, kind: 'elo' };
   }, [floater]);
 
   const onAdReward = useCallback(() => {
@@ -4360,7 +4419,7 @@ try {
 try { if (fbApp) { fbAuth = getAuth(fbApp); fbAuth.languageCode = 'tr'; } } catch (e) { fbAuth = null; }
 const cloudOn = () => !!db;
 
-const SYNC_FIELDS = ['nick', 'gold', 'elo', 'inv', 'equipped', 'giftCrates', 'history', 'stats', 'status', 'penaltyUntil', 'onlineSettled', 'avatar', 'bio', 'privacy'];
+const SYNC_FIELDS = ['nick', 'gold', 'elo', 'inv', 'equipped', 'giftCrates', 'history', 'stats', 'status', 'penaltyUntil', 'onlineSettled', 'avatar', 'bio', 'privacy', 'botElo'];
 const TAKEN_MSG = 'Bu kullanıcı adı zaten alınmış, başka bir isim seçin';
 const NET_MSG = 'Sunucuya bağlanılamadı. İnternetini kontrol edip tekrar dene.';
 
@@ -4411,32 +4470,40 @@ async function cloudRegister(rawName, pw, rawEmail) {
   if (!EMAIL_RE.test(email)) return { ok: false, error: 'Şifre kurtarma için geçerli bir e-posta adresi yaz.' };
   const fresh = freshProfile(name);
   const hash = hashPw(name, pass);
+  const why = (e) => ` (${(e && (e.code || e.message)) || 'bilinmeyen hata'})`;
   try {
     const pre = await withTimeout(getDoc(userRef(name)), 9000);
     if (pre.exists()) return { ok: false, error: TAKEN_MSG };
   } catch (e) {
-    return { ok: false, error: NET_MSG };
+    return { ok: false, error: NET_MSG + why(e) };
   }
-  let link = {};
-  let note = '';
-  if (fbAuth) {
-    try {
-      link = await withTimeout(createAuthLink(email, pass), 12000);
-    } catch (e) {
-      if (authDisabled(e)) note = 'E-posta kurtarma şu an kapalı; hesabın açıldı, e-postanı sonra Profil → Profili Düzenle\'den bağlayabilirsin.';
-      else return { ok: false, error: authErr(e) };
-    }
-  }
+  // 1) Önce oyun hesabını oluştur (kullanıcı adı kilitlenir)
   try {
     await withTimeout(runTransaction(db, async (tx) => {
       const s = await tx.get(userRef(name));
       if (s.exists()) throw new Error('TAKEN');
-      tx.set(userRef(name), clean({ name, nameLower: lc(name), hash, createdAt: Date.now(), updatedAt: Date.now(), lastSeen: Date.now(), ...link, ...pickSync(fresh) }));
-    }), 9000);
+      tx.set(userRef(name), clean({ name, nameLower: lc(name), hash, createdAt: Date.now(), updatedAt: Date.now(), lastSeen: Date.now(), ...pickSync(fresh) }));
+    }), 12000);
   } catch (e) {
-    if (link.authUid && fbAuth && fbAuth.currentUser) fbAuth.currentUser.delete().catch(() => {});
     if (e && e.message === 'TAKEN') return { ok: false, error: TAKEN_MSG };
-    return { ok: false, error: NET_MSG };
+    return { ok: false, error: NET_MSG + why(e) };
+  }
+  // 2) Sonra e-postayı kurtarma için bağla
+  let note = '';
+  if (fbAuth) {
+    try {
+      const link = await withTimeout(createAuthLink(email, pass), 15000);
+      await withTimeout(updateDoc(userRef(name), link), 9000).catch(() => {});
+    } catch (e) {
+      const c = String((e && e.code) || '');
+      if (c.includes('email-already-in-use') || c.includes('invalid-email')) {
+        await deleteDoc(userRef(name)).catch(() => {});
+        return { ok: false, error: authErr(e) };
+      }
+      note = authDisabled(e)
+        ? 'Hesabın açıldı. E-posta kurtarma şu an kapalı; e-postanı sonra Profil → Profili Düzenle\'den bağlayabilirsin.'
+        : `Hesabın açıldı ama e-posta bağlanamadı${why(e)}. Profil → Profili Düzenle'den tekrar bağlayabilirsin.`;
+    }
   }
   mirrorLocalAccount(name, hash);
   saveProfile(name, fresh);
@@ -5827,8 +5894,12 @@ function PublicProfileModal({ docId, onClose }) {
           {[
             { l: 'Maç', v: total },
             { l: 'Kazanma', v: `%${wr}` },
-            { l: 'En İyi', v: st.bestElo },
+            { l: 'En İyi ELO', v: st.bestElo },
             { l: 'Arkadaş', v: friendCount },
+            { l: 'Online G', v: st.ow || 0 },
+            { l: 'Online M', v: st.ol || 0 },
+            { l: 'Online B', v: st.od || 0 },
+            { l: 'Bot Puanı', v: p.botElo || START_ELO },
           ].map((x) => (
             <div key={x.l} className="rc-card" style={{ padding: '8px 4px', textAlign: 'center' }}>
               <div style={{ fontSize: 15, fontWeight: 900 }}>{x.v}</div>
@@ -5882,7 +5953,7 @@ function PublicProfileModal({ docId, onClose }) {
                   <div className="rc-trunc" style={{ flex: 1, fontSize: 12, fontWeight: 800 }}>
                     {h.mode === 'online' ? `Online • ${h.opp || 'Rakip'}` : h.mode === 'ai' ? `Bot • ${(BOT_LEVELS[h.level] || {}).name || ''}` : 'Arkadaşıyla'} <span style={{ color: C.muted, fontWeight: 600 }}>— {label}</span>
                   </div>
-                  {(h.mode === 'ai' || h.mode === 'online') && <span style={{ fontSize: 12, fontWeight: 900, color: h.eloDelta >= 0 ? C.green : C.red }}>{h.eloDelta >= 0 ? '+' : ''}{h.eloDelta}</span>}
+                  {(h.mode === 'ai' || h.mode === 'online') && <span style={{ fontSize: 12, fontWeight: 900, color: h.eloDelta >= 0 ? C.green : C.red }}>{h.eloDelta >= 0 ? '+' : ''}{h.eloDelta}<span style={{ fontSize: 9, color: C.dim, marginLeft: 2 }}>{h.mode === 'ai' ? 'BP' : 'ELO'}</span></span>}
                 </div>
               );
             })}
@@ -6193,7 +6264,8 @@ function LeaderboardView({ profile }) {
         <button type="button" onClick={() => setMode('friends')} className={`rc-seg-btn ${mode === 'friends' ? 'on' : ''}`}><Users size={13} /> Arkadaşlarım</button>
       </div>
 
-      <div className="rc-row" style={{ gap: 5, flexWrap: 'wrap', marginTop: 10 }}>
+      <div style={{ fontSize: 11, color: C.dim, marginTop: 8, lineHeight: 1.4 }}>Sıralama yalnızca <b style={{ color: C.text }}>online maçlardan</b> kazanılan gerçek ELO'ya göredir; bot maçları sayılmaz.</div>
+      <div className="rc-row" style={{ gap: 5, flexWrap: 'wrap', marginTop: 8 }}>
         {TIERS.map((t) => <span key={t.name} className="rc-pill" style={{ background: `${t.color}14`, color: t.color, border: `1px solid ${t.color}44`, fontSize: 9, padding: '2px 7px' }}>{t.name} {t.min}+</span>)}
       </div>
 
@@ -6547,8 +6619,8 @@ function authErr(e) {
   if (c.includes('too-many-requests')) return 'Çok fazla deneme yapıldı. Biraz bekleyip tekrar dene.';
   if (c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found') || c.includes('invalid-login')) return 'E-posta veya şifre hatalı.';
   if (c.includes('operation-not-allowed') || c.includes('configuration-not-found')) return 'E-posta sistemi henüz açılmadı (yönetici Firebase Authentication\'da E-posta/Şifre girişini açmalı).';
-  if (c.includes('network')) return NET_MSG;
-  return 'E-posta işlemi başarısız oldu.';
+  if (c.includes('network')) return `${NET_MSG} (${c})`;
+  return `E-posta işlemi başarısız oldu (${c || (e && e.message) || 'bilinmeyen'}).`;
 }
 const authDisabled = (e) => /operation-not-allowed|configuration-not-found|admin-restricted/.test((e && e.code) || '');
 
