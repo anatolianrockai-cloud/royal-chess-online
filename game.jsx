@@ -7,11 +7,14 @@ import {
   TrendingUp, TrendingDown, Minus, Infinity as InfinityIcon, ChevronLeft, Target, Search, Ban, Tv,
   Send, Clock, ShieldAlert, ShieldCheck, Activity, KeyRound, Gamepad2, LogOut, UserPlus, LogIn, EyeOff, Landmark, Orbit, Undo2,
   Plus, Globe, Cloud, CloudOff, Copy,
+  Medal, Camera, UserCheck, UserMinus, MessageCircle, Hash, Mail, Pencil, ChevronRight,
 } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, query, where, runTransaction, increment, deleteField,
+  orderBy, limit, addDoc, deleteDoc, getDocs,
 } from 'firebase/firestore';
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
 
 /* =====================================================================
    1) SATRANÇ MOTORU (Web Worker içinde de çalışır — kendi kendine yeterli)
@@ -668,10 +671,31 @@ const ITEMS = [
   { id: 'e_digital', cat: 'effects', key: 'digital', theme: 'neon', name: 'Dijital Parçalanma', rarity: 'veryrare', desc: 'Taş piksellere bölünüp glitch olur.' },
   { id: 'e_lightning', cat: 'effects', key: 'lightning', theme: 'neon', name: 'Yıldırım Çakması', rarity: 'veryrare', desc: 'Gökten kareye yıldırım iner.' },
   { id: 'e_fire', cat: 'effects', key: 'fire', name: 'Alev Patlaması', rarity: 'legendary', desc: 'Karede ateş topu infilak eder.' },
+  /* ---- Profil çerçeveleri: kasa (src yok), lig (src: 'rank'), mağaza (src: 'shop') ---- */
+  { id: 'f_none', cat: 'frames', key: 'none', name: 'Çerçevesiz', rarity: 'default', desc: 'Sade profil resmi.' },
+  { id: 'f_steel', cat: 'frames', key: 'steel', name: 'Çelik Halka', rarity: 'common', desc: 'Parlatılmış çelik çerçeve.' },
+  { id: 'f_ice', cat: 'frames', key: 'ice', name: 'Buz Kristali Çerçeve', rarity: 'rare', desc: 'Nabız gibi parlayan buz halkası.' },
+  { id: 'f_vine', cat: 'frames', key: 'vine', theme: 'historic', name: 'Zümrüt Sarmaşık', rarity: 'rare', desc: 'Antik bahçelerden yeşil sarmaşık.' },
+  { id: 'f_circuit', cat: 'frames', key: 'circuit', theme: 'neon', name: 'Neon Devre Çerçeve', rarity: 'veryrare', desc: 'Dönen pembe/cyan neon devre.' },
+  { id: 'f_ottoman', cat: 'frames', key: 'ottoman', theme: 'historic', name: 'Osmanlı Altın Motif', rarity: 'veryrare', desc: 'Altın ve zümrüt çini deseni.' },
+  { id: 'f_dragon', cat: 'frames', key: 'dragon', name: 'Ejder Ateşi Çerçeve', rarity: 'legendary', desc: 'Dönen alev halkası, tepede ateş.' },
+  { id: 'f_pharaoh', cat: 'frames', key: 'pharaoh', theme: 'historic', name: 'Firavun Güneşi', rarity: 'legendary', desc: 'Lapis ve altın güneş kursu.' },
+  { id: 'f_galaxy', cat: 'frames', key: 'galaxy', theme: 'neon', name: 'Galaksi Halkası', rarity: 'legendary', desc: 'Dönen bulutsu ve yıldız tozu.' },
+  { id: 'f_royal', cat: 'frames', key: 'royal', name: 'KRALİYET TACI (MİTİK)', rarity: 'mythic', desc: 'Dönen altın hale ve parlayan taç.' },
+  { id: 'f_r_bronze', cat: 'frames', key: 'r_bronze', src: 'rank', minElo: 600, name: 'Bronz Lig Çerçevesi', rarity: 'common', desc: '600 ELO\'ya ulaşınca açılır.' },
+  { id: 'f_r_silver', cat: 'frames', key: 'r_silver', src: 'rank', minElo: 900, name: 'Gümüş Lig Çerçevesi', rarity: 'common', desc: '900 ELO\'ya ulaşınca açılır.' },
+  { id: 'f_r_gold', cat: 'frames', key: 'r_gold', src: 'rank', minElo: 1200, name: 'Altın Lig Çerçevesi', rarity: 'rare', desc: '1200 ELO\'ya ulaşınca açılır.' },
+  { id: 'f_r_plat', cat: 'frames', key: 'r_plat', src: 'rank', minElo: 1500, name: 'Platin Lig Çerçevesi', rarity: 'veryrare', desc: '1500 ELO\'ya ulaşınca açılır.' },
+  { id: 'f_r_diamond', cat: 'frames', key: 'r_diamond', src: 'rank', minElo: 1800, name: 'Elmas Lig Çerçevesi', rarity: 'legendary', desc: '1800 ELO\'ya ulaşınca açılır.' },
+  { id: 'f_r_gm', cat: 'frames', key: 'r_gm', src: 'rank', minElo: 2100, name: 'BÜYÜKUSTA ÇERÇEVESİ', rarity: 'mythic', desc: '2100 ELO\'ya ulaşınca açılır.' },
+  { id: 'f_s_night', cat: 'frames', key: 's_night', src: 'shop', price: 600, name: 'Gece Mavisi', rarity: 'common', desc: 'Mağazadan Altınla alınır.' },
+  { id: 'f_s_rose', cat: 'frames', key: 's_rose', src: 'shop', price: 1500, name: 'Gül Altını', rarity: 'rare', desc: 'Mağazadan Altınla alınır.' },
+  { id: 'f_s_obsidian', cat: 'frames', key: 's_obsidian', src: 'shop', price: 4000, name: 'Kara Elmas', rarity: 'veryrare', desc: 'Mağazadan Altınla alınır.' },
+  { id: 'f_s_aurora', cat: 'frames', key: 's_aurora', src: 'shop', price: 9000, name: 'Kutup Işıkları', rarity: 'legendary', desc: 'Mağazadan Altınla alınır.' },
 ];
 const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 const CRATE_POOL = RARITY_ORDER.reduce((acc, r) => {
-  acc[r] = ITEMS.filter((i) => i.rarity === r);
+  acc[r] = ITEMS.filter((i) => i.rarity === r && !i.src);
   return acc;
 }, {});
 
@@ -744,7 +768,7 @@ function loadActiveGame(u) {
 }
 const USER_MIN = 3;
 const USER_MAX = 16;
-const PASS_MIN = 4;
+const PASS_MIN = 6;
 
 /* ---- Gerçek ELO sistemi (Chess.com tarzı, K=32) ---- */
 const START_ELO = 400;
@@ -805,8 +829,11 @@ const DEFAULT_PROFILE = {
   status: 'active',
   gold: 150,
   elo: START_ELO,
-  inv: ['p_standard', 'b_classic', 'e_none'],
-  equipped: { pieces: 'p_standard', boards: 'b_classic', effects: 'e_none' },
+  inv: ['p_standard', 'b_classic', 'e_none', 'f_none'],
+  equipped: { pieces: 'p_standard', boards: 'b_classic', effects: 'e_none', frames: 'f_none' },
+  avatar: { t: 'none' },
+  bio: '',
+  privacy: { inv: 'public', history: 'public' },
   giftCrates: [],
   history: [],
   stats: { wins: 0, losses: 0, draws: 0, pvp: 0, goldEarned: 0, crates: 0, bestElo: START_ELO, ads: 0 },
@@ -840,7 +867,7 @@ function normalizeProfile(d, name) {
   const inv = Array.isArray(d.inv) ? d.inv.filter((id) => ITEM_BY_ID[id]) : [];
   base.inv.forEach((id) => { if (!inv.includes(id)) inv.push(id); });
   p.inv = inv;
-  ['pieces', 'boards', 'effects'].forEach((cat) => {
+  ['pieces', 'boards', 'effects', 'frames'].forEach((cat) => {
     const id = p.equipped[cat];
     if (!ITEM_BY_ID[id] || !inv.includes(id) || ITEM_BY_ID[id].cat !== cat) p.equipped[cat] = base.equipped[cat];
   });
@@ -852,6 +879,11 @@ function normalizeProfile(d, name) {
   p.happyHour = !!p.happyHour;
   p.onlineSettled = Array.isArray(d.onlineSettled) ? d.onlineSettled.slice(0, 40) : [];
   p.penaltyUntil = typeof p.penaltyUntil === 'number' && p.penaltyUntil > Date.now() ? p.penaltyUntil : 0;
+  p.avatar = validAvatar(d.avatar);
+  p.bio = typeof d.bio === 'string' ? d.bio.slice(0, 80) : '';
+  const pv = d.privacy && typeof d.privacy === 'object' ? d.privacy : {};
+  const okV = (v) => (['public', 'friends', 'private'].includes(v) ? v : 'public');
+  p.privacy = { inv: okV(pv.inv), history: okV(pv.history) };
   return p;
 }
 
@@ -1604,6 +1636,14 @@ const ItemPreview = memo(function ItemPreview({ item, compact }) {
       </div>
     );
   }
+  if (item.cat === 'frames') {
+    const s0 = compact ? 50 : 66;
+    return (
+      <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', paddingTop: 6 }}>
+        <Avatar avatar={{ t: 'preset', id: 'av_imperial_wk' }} frame={item.key} size={s0} />
+      </div>
+    );
+  }
   const Icon = EFFECT_ICONS[item.key] || Sparkles;
   const color = FX_COLORS[item.key] || '#fff';
   const s = compact ? 46 : 60;
@@ -1619,11 +1659,11 @@ const ItemPreview = memo(function ItemPreview({ item, compact }) {
 /* =====================================================================
    9) OYNA SEKMESİ
    ===================================================================== */
-function PlayerBar({ name, sub, icon: Icon, active, clockMs, showClock, captured, advantage, setKey, setKeyB, thinking, color }) {
+function PlayerBar({ name, sub, icon: Icon, active, clockMs, showClock, captured, advantage, setKey, setKeyB, thinking, color, avatar, frame, onOpen }) {
   const low = showClock && clockMs < 20000;
   return (
     <div className="rc-row" style={{ gap: 10, padding: '8px 2px' }}>
-      <div
+      {avatar !== undefined ? <Avatar avatar={avatar} frame={frame} size={40} name={name} onClick={onOpen} /> : <div
         style={{
           width: 38, height: 38, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
           background: color === 'w' ? 'linear-gradient(160deg,#f8f5ee,#cfc8b8)' : 'linear-gradient(160deg,#3a3f52,#151925)',
@@ -1631,8 +1671,8 @@ function PlayerBar({ name, sub, icon: Icon, active, clockMs, showClock, captured
         }}
       >
         <Icon size={20} />
-      </div>
-      <div style={{ minWidth: 0, flex: 1 }}>
+      </div>}
+      <div style={{ minWidth: 0, flex: 1 }} onClick={onOpen} role={onOpen ? 'button' : undefined}>
         <div className="rc-row" style={{ gap: 6, fontSize: 14, fontWeight: 800 }}>
           <span className="rc-trunc">{name}</span>
           {sub && <span style={{ fontSize: 12, color: C.muted, fontWeight: 600, flexShrink: 0 }}>{sub}</span>}
@@ -1711,9 +1751,26 @@ function fmtSec(ms) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-function PlayTab({ profile, visible, onMatchEnd, adminRef, happyHour, onToggleSound, penaltyUntil, onAbandon, username }) {
+function PlayTab({ profile, visible, onMatchEnd, adminRef, happyHour, onToggleSound, penaltyUntil, onAbandon, username, playApiRef }) {
   const [online, setOnline] = useState(() => { const c = lsGet(ONLINE_ROOM_KEY); return c ? { code: c } : null; });
   useEffect(() => { lsSet(ONLINE_ROOM_KEY, online && online.code ? String(online.code) : ''); }, [online]);
+  useEffect(() => {
+    if (!playApiRef) return;
+    playApiRef.current = {
+      status: () => {
+        const g = gameRef.current;
+        if (g && !g.result) return 'busy';
+        return online ? 'inroom' : 'ok';
+      },
+      enterRoom: (code) => {
+        const g = gameRef.current;
+        if (g && !g.result) return 'busy';
+        if (online && String(online.code) !== String(code)) return 'inroom';
+        setOnline({ code: String(code) });
+        return 'ok';
+      },
+    };
+  });
   const [setup, setSetup] = useState({ mode: 'ai', level: 1, tc: 'blitz', color: 'w' });
   const restoredRef = useRef(undefined);
   if (restoredRef.current === undefined) restoredRef.current = loadActiveGame(username);
@@ -2392,7 +2449,7 @@ function PlayTab({ profile, visible, onMatchEnd, adminRef, happyHour, onToggleSo
   const sortCaps = (arr) => [...arr].sort((a, b) => PIECE_VAL[a[1]] - PIECE_VAL[b[1]]);
   const barInfo = (color) => {
     if (game.mode === 'ai') {
-      if (color === game.playerColor) return { name: profile.nick || 'Sen', sub: `(${profile.elo})`, icon: User };
+      if (color === game.playerColor) return { name: profile.nick || 'Sen', sub: `(${profile.elo})`, icon: User, avatar: profile.avatar || { t: 'none' }, frame: frameKeyOf(profile) };
       return { name: `Bot • ${lv.name}`, sub: `(${lv.elo})`, icon: Bot };
     }
     return { name: color === 'w' ? 'Beyaz Oyuncu' : 'Siyah Oyuncu', sub: '', icon: User };
@@ -2800,7 +2857,7 @@ function RouletteCard({ item }) {
     <div style={{ flexShrink: 0, width: ROULETTE_ITEM_W, height: 128, marginRight: ROULETTE_GAP, borderRadius: 10, position: 'relative', overflow: 'hidden', background: `linear-gradient(180deg, #1b2030 0%, ${r.color}33 100%)`, borderBottom: `4px solid ${r.color}` }}>
       <div style={{ height: 90 }}><ItemPreview item={item} compact /></div>
       <div style={{ padding: '0 6px', fontSize: 10, fontWeight: 900, color: r.color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</div>
-      <div style={{ padding: '0 6px', fontSize: 9, color: C.muted }}>{item.cat === 'pieces' ? 'Taş Seti' : item.cat === 'boards' ? 'Tahta' : 'Efekt'}</div>
+      <div style={{ padding: '0 6px', fontSize: 9, color: C.muted }}>{item.cat === 'pieces' ? 'Taş Seti' : item.cat === 'boards' ? 'Tahta' : item.cat === 'frames' ? 'Çerçeve' : 'Efekt'}</div>
     </div>
   );
 }
@@ -2955,7 +3012,7 @@ function EffectPreviewCard({ item }) {
   );
 }
 
-function InventoryTab({ profile, onEquip }) {
+function InventoryTab({ profile, onEquip, onBuy }) {
   const [cat, setCat] = useState('pieces');
   const order = ['default', ...RARITY_ORDER];
   const list = ITEMS.filter((i) => i.cat === cat).sort((a, b) => order.indexOf(b.rarity) - order.indexOf(a.rarity));
@@ -2970,17 +3027,19 @@ function InventoryTab({ profile, onEquip }) {
         </div>
         <span style={{ fontSize: 12, color: C.muted, fontWeight: 800 }}>{owned}/{ITEMS.length}</span>
       </div>
-      <div className="rc-seg">
+      <div className="rc-seg" style={{ gridTemplateColumns: 'repeat(4,minmax(0,1fr))' }}>
         {[
-          { id: 'pieces', name: 'Taş Setleri', icon: Crown },
+          { id: 'pieces', name: 'Taşlar', icon: Crown },
           { id: 'boards', name: 'Tahtalar', icon: LayoutGrid },
           { id: 'effects', name: 'Efektler', icon: Sparkles },
+          { id: 'frames', name: 'Çerçeve', icon: Award },
         ].map((c) => (
           <button key={c.id} type="button" onClick={() => setCat(c.id)} className={`rc-seg-btn ${cat === c.id ? 'on' : ''}`}>
             <c.icon size={14} /> {c.name}
           </button>
         ))}
       </div>
+      {cat === 'frames' && <div className="rc-card" style={{ marginTop: 10, padding: '9px 12px', fontSize: 12, color: C.muted, lineHeight: 1.45 }}>Çerçeveler profil resminin etrafında görünür: sıralamada, sohbette ve online maçta herkes görür. <b style={{ color: C.gold }}>Kasalardan</b> çıkar, <b style={{ color: C.gold }}>ELO liginle</b> açılır ya da <b style={{ color: C.gold }}>Altınla</b> alınır.</div>}
       <div className="rc-grid g2" style={{ gap: 10, marginTop: 14 }}>
         {list.map((it) => {
           const own = profile.inv.includes(it.id);
@@ -3014,9 +3073,13 @@ function InventoryTab({ profile, onEquip }) {
                   >
                     {eq ? <><Check size={13} /> KUŞANILDI</> : 'KUŞAN'}
                   </button>
+                ) : it.src === 'shop' ? (
+                  <button type="button" onClick={() => onBuy && onBuy(it.id)} disabled={profile.gold < it.price} className="rc-btn rc-btn-gold" style={{ width: '100%', marginTop: 8, padding: '8px 0', fontSize: 12 }}>
+                    <Coins size={13} /> {fmtNum(it.price)}
+                  </button>
                 ) : (
-                  <div className="rc-row rc-center" style={{ gap: 4, marginTop: 8, padding: '8px 0', borderRadius: 10, fontSize: 10, fontWeight: 800, background: '#0d1018', color: C.dim, border: `1px solid ${C.border}` }}>
-                    <Package size={11} /> Kasalardan çıkar
+                  <div className="rc-row rc-center" style={{ gap: 4, marginTop: 8, padding: '8px 0', borderRadius: 10, fontSize: 10, fontWeight: 800, background: '#0d1018', color: it.src === 'rank' ? tierOf(it.minElo).color : C.dim, border: `1px solid ${C.border}` }}>
+                    {it.src === 'rank' ? <><Medal size={11} /> {it.minElo} ELO'da açılır</> : <><Package size={11} /> Kasalardan çıkar</>}
                   </div>
                 )}
               </div>
@@ -3031,7 +3094,7 @@ function InventoryTab({ profile, onEquip }) {
 /* =====================================================================
    12) PROFİL
    ===================================================================== */
-function ProfileTab({ profile, onToggleSound, onReset, onLogout }) {
+function ProfileTab({ profile, onToggleSound, onReset, onLogout, onEdit, onView, username }) {
   const [confirm, setConfirm] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
   const s = profile.stats;
@@ -3051,17 +3114,21 @@ function ProfileTab({ profile, onToggleSound, onReset, onLogout }) {
   return (
     <div className="rc-container">
       <div className="rc-card" style={{ padding: 16, display: 'flex', alignItems: 'center', gap: 14, background: 'linear-gradient(135deg,#1c2235,#121622)' }}>
-        <div style={{ width: 62, height: 62, borderRadius: 16, background: 'linear-gradient(160deg,#ffd76a,#b7791f)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 20px rgba(245,197,66,.3)', flexShrink: 0 }}>
-          <Crown size={32} color="#1a1205" />
-        </div>
+        <Avatar avatar={profile.avatar} frame={frameKeyOf(profile)} size={70} name={username || profile.nick} onClick={onEdit} />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ fontSize: 18, fontWeight: 900 }}>{profile.nick || 'Oyuncu'}</div>
-          <div style={{ fontSize: 12, color: C.muted }}>{rankTitle(profile.elo)}</div>
+          <div className="rc-row" style={{ gap: 6, marginTop: 2 }}><TierBadge elo={profile.elo} small /><span style={{ fontSize: 12, color: C.muted }}>{rankTitle(profile.elo)}</span></div>
+          {profile.bio && <div className="rc-trunc" style={{ fontSize: 12, color: C.text, marginTop: 4, fontStyle: 'italic' }}>“{profile.bio}”</div>}
           <div className="rc-row" style={{ gap: 12, marginTop: 6 }}>
             <span className="rc-row" style={{ gap: 4, fontWeight: 900, fontSize: 18 }}><Trophy size={17} color={C.gold} />{profile.elo}</span>
             <span className="rc-row" style={{ gap: 4, fontWeight: 900, color: C.gold }}><Coins size={15} />{fmtNum(profile.gold)}</span>
           </div>
         </div>
+      </div>
+
+      <div className="rc-grid g2" style={{ marginTop: 10 }}>
+        <button type="button" onClick={onEdit} className="rc-btn rc-btn-gold" style={{ padding: '11px 0' }}><Pencil size={15} /> Profili Düzenle</button>
+        <button type="button" onClick={onView} className="rc-btn rc-btn-dark" style={{ padding: '11px 0' }}><Eye size={15} /> Başkaları Nasıl Görür</button>
       </div>
 
       <div className="rc-grid g3" style={{ marginTop: 12 }}>
@@ -3193,7 +3260,7 @@ const STATUS_META = {
   banned: { name: 'Banlı', color: '#f87171', icon: Ban },
 };
 
-function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adminRef, forcedRarity, setForcedRarity, happyHour, setHappyHour }) {
+function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adminRef, forcedRarity, setForcedRarity, happyHour, setHappyHour, adminOpenProfile }) {
   const [tab, setTab] = useState('players');
   const [q, setQ] = useState('');
   const [amount, setAmount] = useState('1000');
@@ -3226,7 +3293,8 @@ function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adm
             id: `c:${d.id}`, cloud: true, user: true, docId: d.id, name: u.name, nick: u.name, elo: typeof u.elo === 'number' ? u.elo : START_ELO,
             gold: typeof u.gold === 'number' ? u.gold : 0, winRate: total ? Math.round(((st.wins || 0) / total) * 100) : 0, games: total,
             crates: (u.giftCrates || []).length, status: u.status || 'active', penaltyUntil: u.penaltyUntil || 0,
-            onlineNow: !!u.updatedAt && Date.now() - u.updatedAt < 120000,
+            onlineNow: isOnlineAt(u.lastSeen) || (!!u.updatedAt && Date.now() - u.updatedAt < 120000),
+            hasPhoto: !!(u.avatar && u.avatar.t === 'photo'), mutedUntil: u.mutedUntil || 0,
           });
         });
         list.sort((a, b) => b.elo - a.elo);
@@ -3395,6 +3463,13 @@ function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adm
                         <div className="rc-row rc-between" style={{ marginTop: 6, gap: 6, padding: '6px 8px', borderRadius: 9, background: 'rgba(248,113,113,.1)', border: '1px solid rgba(248,113,113,.3)' }}>
                           <span className="rc-row" style={{ gap: 4, fontSize: 11, fontWeight: 800, color: '#fca5a5' }}><Timer size={12} /> Terk cezası • {fmtSec(p.penaltyUntil - nowA)}</span>
                           <button type="button" onClick={() => clearPenalty(p)} className="rc-btn rc-btn-small" style={{ padding: '5px 9px', background: 'rgba(74,222,128,.14)', color: C.green, border: '1px solid rgba(74,222,128,.35)' }}><Check size={12} /> Kaldır</button>
+                        </div>
+                      )}
+                      {p.cloud && (
+                        <div className="rc-grid g3" style={{ gap: 6, marginTop: 6 }}>
+                          <button type="button" onClick={() => { if (adminOpenProfile) adminOpenProfile(p.docId); }} className="rc-btn rc-btn-small rc-btn-dark"><Eye size={12} /> Profil</button>
+                          <button type="button" disabled={!p.hasPhoto} onClick={() => { cloudPatch(p, { avatar: { t: 'none' } }); addLog(`${p.nick} profil fotoğrafı kaldırıldı`); toast('Fotoğraf kaldırıldı'); }} className="rc-btn rc-btn-small rc-btn-dark"><Camera size={12} /> Foto Sil</button>
+                          <button type="button" onClick={() => { const m = p.mutedUntil > nowA; cloudPatch(p, { mutedUntil: m ? 0 : Date.now() + 3600000 }); addLog(`${p.nick} sohbet ${m ? 'susturması kaldırıldı' : '1 saat susturuldu'}`); toast(m ? 'Susturma kaldırıldı' : '1 saat susturuldu'); }} className="rc-btn rc-btn-small rc-btn-dark" style={p.mutedUntil > nowA ? { color: C.gold } : undefined}><VolumeX size={12} /> {p.mutedUntil > nowA ? 'Sesi Aç' : 'Sustur'}</button>
                         </div>
                       )}
                     </div>
@@ -3566,6 +3641,16 @@ function AdminPanel({ username, profile, setProfile, onClose, addLog, toast, adm
    14) GLOBAL CSS (tema + animasyonlar — Tailwind olmadan da tam çalışır)
    ===================================================================== */
 const CSS = `
+.fr-spin{animation:frSpin 4.5s linear infinite}
+.fr-pulse{animation:frPulse 1.8s ease-in-out infinite}
+.fr-spin.fr-pulse{animation:frSpin 4.5s linear infinite,frPulse 1.8s ease-in-out infinite}
+@keyframes frSpin{to{transform:rotate(360deg)}}
+@keyframes frPulse{0%,100%{filter:brightness(1) saturate(1)}50%{filter:brightness(1.35) saturate(1.3)}}
+.rc-sheet{width:100%;max-width:520px;max-height:92vh;overflow-y:auto;background:#121622;border:1px solid #262d40;border-bottom:0;border-radius:22px 22px 0 0;color:#f8fafc;-webkit-overflow-scrolling:touch;padding-bottom:env(safe-area-inset-bottom)}
+.rc-chat{position:fixed;top:0;bottom:0;left:0;right:0;z-index:80;background:#090b10;display:flex;flex-direction:column;max-width:520px;margin:0 auto;color:#f8fafc}
+.rc-badge{position:absolute;top:2px;right:6px;min-width:16px;height:16px;border-radius:99px;background:#ef4444;color:#fff;font-size:10px;font-weight:900;display:flex;align-items:center;justify-content:center;padding:0 4px;box-shadow:0 0 8px rgba(239,68,68,.6)}
+.rc-invite{position:fixed;left:0;right:0;margin:0 auto;top:72px;z-index:97;width:min(94vw,440px);display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:#121622;border:1px solid rgba(245,197,66,.6);box-shadow:0 12px 40px rgba(0,0,0,.6),0 0 24px rgba(245,197,66,.2);color:#f8fafc}
+.rc-nav-btn{font-size:10.5px}
 *{box-sizing:border-box}
 html,body{background:#090b10;margin:0}
 .rc-app{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;background-image:radial-gradient(1200px 500px at 50% -200px,rgba(245,197,66,.07),transparent 60%)}
@@ -3622,7 +3707,7 @@ html,body{background:#090b10;margin:0}
 .rc-logo{appearance:none;border:0;background:transparent;cursor:pointer;display:flex;align-items:center;gap:8px;padding:0;user-select:none;-webkit-user-select:none}
 .rc-logo-mark{width:32px;height:32px;border-radius:10px;background:linear-gradient(160deg,#ffe08a,#c58a12);display:flex;align-items:center;justify-content:center;box-shadow:0 0 16px rgba(245,158,11,.4)}
 .rc-nav{position:fixed;bottom:0;left:0;right:0;z-index:60;background:#0d1018;border-top:1px solid rgba(245,197,66,.45);box-shadow:0 -10px 30px rgba(0,0,0,.55);padding-bottom:env(safe-area-inset-bottom)}
-.rc-nav-in{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);height:68px}
+.rc-nav-in{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);height:68px}
 .rc-nav-btn{appearance:none;border:0;background:transparent;cursor:pointer;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#6b7590;font-size:11px;font-weight:900;letter-spacing:.02em}
 .rc-nav-btn.on{color:#f5c542}
 .rc-nav-btn.on::before{content:'';position:absolute;top:-1px;left:50%;transform:translateX(-50%);width:42px;height:3px;border-radius:0 0 4px 4px;background:#f5c542;box-shadow:0 0 12px #f5c542}
@@ -3832,6 +3917,14 @@ function Game({ username, onLogout }) {
   const toastTimer = useRef(0);
   const logoClicks = useRef([]);
   const adminRef = useRef({});
+  const myId = uid(username);
+  const [social, setSocial] = useState({ friends: {}, friendReq: {}, invites: {}, mutedUntil: 0 });
+  const [viewProfile, setViewProfile] = useState(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [chatRoom, setChatRoom] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [dismissedInv, setDismissedInv] = useState({});
+  const playApiRef = useRef(null);
 
   // ---- Firestore: users/{usernameLower} canlı dinle (admin değişiklikleri anında yansır)
   useEffect(() => {
@@ -3842,7 +3935,12 @@ function Game({ username, onLogout }) {
         if (snap.metadata.hasPendingWrites) return;
         setCloudState('live');
         if (!snap.exists()) return;
-        const incoming = syncFromDoc(snap.data());
+        const raw = snap.data();
+        setSocial({
+          friends: raw.friends || {}, friendReq: raw.friendReq || {}, invites: raw.invites || {}, mutedUntil: raw.mutedUntil || 0,
+          authUid: raw.authUid || '', emailHint: raw.emailHint || '', hash: raw.hash || '',
+        });
+        const incoming = syncFromDoc(raw);
         if (incoming.status === 'banned') { onLogoutRef.current('Hesabın yönetici tarafından banlandı.'); return; }
         setProfile((p) => {
           const merged = normalizeProfile({ ...p, ...incoming }, username);
@@ -3908,6 +4006,91 @@ function Game({ username, onLogout }) {
   }, []);
 
   const toggleSound = useCallback(() => setProfile((p) => ({ ...p, sound: !p.sound })), []);
+
+  // ---- Çevrimiçi durumu (lastSeen nabzı)
+  useEffect(() => {
+    if (!cloudOn()) return undefined;
+    const beat = () => { if (document.visibilityState !== 'hidden') updateDoc(userRef(username), { lastSeen: Date.now() }).catch(() => {}); };
+    beat();
+    const id = setInterval(beat, 60000);
+    document.addEventListener('visibilitychange', beat);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', beat); };
+  }, [username]);
+
+  // ---- Lig çerçeveleri: ELO eşiğine ulaşınca otomatik açılır
+  useEffect(() => {
+    const best = Math.max(profile.stats.bestElo || 0, profile.elo);
+    const add = ITEMS.filter((i) => i.src === 'rank' && best >= i.minElo && !profile.inv.includes(i.id));
+    if (!add.length) return;
+    setProfile((p) => ({ ...p, inv: [...p.inv, ...add.map((i) => i.id).filter((id) => !p.inv.includes(id))] }));
+    toast(`Yeni lig çerçevesi açıldı: ${add[add.length - 1].name}`);
+    Sound.reveal('legendary');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile.elo, profile.stats.bestElo]);
+
+  const onBuy = useCallback((id) => {
+    const it = ITEM_BY_ID[id];
+    if (!it || it.src !== 'shop') return;
+    const p = profileRef.current;
+    if (p.inv.includes(id)) return;
+    if (p.gold < it.price) { toast('Yeterli Altının yok'); return; }
+    setProfile((prev) => (prev.inv.includes(id) || prev.gold < it.price ? prev : { ...prev, gold: prev.gold - it.price, inv: [...prev.inv, id], equipped: { ...prev.equipped, frames: id } }));
+    Sound.coin();
+    toast(`${it.name} satın alındı ve kuşanıldı`);
+  }, [toast]);
+
+  // ---- Online odaya giriş / davet / sohbetten katılma
+  const checkFree = useCallback(() => {
+    const st = playApiRef.current ? playApiRef.current.status() : 'ok';
+    if (st === 'busy') { toast('Önce devam eden maçını bitir'); return false; }
+    if (st === 'inroom') { toast('Zaten bir online odadasın; önce ondan ayrıl'); return false; }
+    if ((profileRef.current.penaltyUntil || 0) > Date.now()) { toast(`Maç Terk Cezası: ${fmtSec(profileRef.current.penaltyUntil - Date.now())}`); return false; }
+    return true;
+  }, [toast]);
+  const enterRoom = useCallback((code) => {
+    setChatRoom(null);
+    setViewProfile(null);
+    setTab('play');
+    const r = playApiRef.current ? playApiRef.current.enterRoom(code) : 'busy';
+    if (r === 'busy') toast('Önce devam eden maçını bitir');
+    else if (r === 'inroom') toast('Zaten bir online odadasın; önce ondan ayrıl');
+    return r === 'ok';
+  }, [toast]);
+  const joinByCode = useCallback(async (code) => {
+    if (!checkFree()) return false;
+    const res = await joinRoom(String(code), makeSeat(username, profileRef.current), false, true);
+    if (!res.ok) { toast(res.error); return false; }
+    return enterRoom(code);
+  }, [username, enterRoom, toast, checkFree]);
+  const inviteToMatch = useCallback(async (targetId, targetName, tcId) => {
+    if (!checkFree()) return;
+    const r = await createRoom(makeSeat(username, profileRef.current), tcId, null);
+    if (!r.ok) { toast(r.error); return; }
+    await updateDoc(doc(db, 'users', targetId), { [`invites.${myId}`]: { name: username, code: r.code, tc: tcId, at: Date.now() } });
+    toast(`${targetName} davet edildi • oda ${r.code}`);
+    enterRoom(r.code);
+  }, [username, myId, enterRoom, toast, checkFree]);
+
+  const invite = useMemo(() => {
+    const now = Date.now();
+    const list = Object.entries(social.invites || {})
+      .filter(([id, v]) => v && v.code && now - (v.at || 0) < 600000 && !dismissedInv[`${id}:${v.at}`])
+      .sort((a, b) => (b[1].at || 0) - (a[1].at || 0));
+    return list.length ? { id: list[0][0], ...list[0][1] } : null;
+  }, [social.invites, dismissedInv]);
+  const inviteKey = invite ? `${invite.id}:${invite.at}` : '';
+  useEffect(() => { if (inviteKey) { Sound.reveal('rare'); if (navigator.vibrate) navigator.vibrate([60, 40, 60]); } }, [inviteKey]);
+  const clearInvite = (inv) => {
+    setDismissedInv((d) => ({ ...d, [`${inv.id}:${inv.at}`]: true }));
+    if (cloudOn()) updateDoc(userRef(username), { [`invites.${inv.id}`]: deleteField() }).catch(() => {});
+  };
+
+  const socialValue = {
+    username, myId, profile, social, isAdmin, toast,
+    openProfile: (id) => { if (id) setViewProfile(id); },
+    openChat: (id) => setChatRoom(id),
+    enterRoom, joinByCode, inviteToMatch, checkFree,
+  };
 
   const onMatchEnd = useCallback((info) => {
     const p = profileRef.current;
@@ -4000,6 +4183,7 @@ function Game({ username, onLogout }) {
       return { ...prev, inv: [...prev.inv, item.id] };
     });
     setOpening({ ...o, phase: 'reveal', dup: owned, refund });
+    if (!owned && (item.rarity === 'legendary' || item.rarity === 'mythic')) postDropMessage(username, profileRef.current, item);
     if (item.rarity === 'legendary' || item.rarity === 'mythic') {
       Sound.legendary(item.rarity === 'mythic');
       setShake(true);
@@ -4026,17 +4210,20 @@ function Game({ username, onLogout }) {
     }
   };
 
-  const equippedIds = [profile.equipped.pieces, profile.equipped.boards, profile.equipped.effects];
+  const equippedIds = [profile.equipped.pieces, profile.equipped.boards, profile.equipped.effects, profile.equipped.frames];
+  const reqCount = Object.keys(social.friendReq || {}).length;
   const canOpenAny = profile.giftCrates.length > 0 || CRATES.some((c) => profile.gold >= c.price);
 
   const NAV = [
     { id: 'play', name: 'Oyna', icon: Swords },
     { id: 'crates', name: 'Kasalar', icon: Package },
     { id: 'inventory', name: 'Dolap', icon: Shirt },
+    { id: 'community', name: 'Topluluk', icon: Globe },
     { id: 'profile', name: 'Profil', icon: User },
   ];
 
   return (
+    <SocialCtx.Provider value={socialValue}>
     <div className={`rc-app ${shake ? 'app-shake' : ''}`} style={{ backgroundColor: '#090b10', color: '#f8fafc', minHeight: '100vh' }}>
       <style>{CSS}</style>
       <SvgDefs />
@@ -4071,11 +4258,12 @@ function Game({ username, onLogout }) {
 
       {/* İÇERİK — alt menünün üstüne binmemesi için sabit alt boşluk */}
       <main style={{ paddingBottom: '96px' }}>
-        <PlayTab profile={profile} visible={tab === 'play'} onMatchEnd={onMatchEnd} adminRef={adminRef} happyHour={happyHour} onToggleSound={toggleSound} username={username} penaltyUntil={profile.penaltyUntil} onAbandon={() => setProfile((p) => ({ ...p, penaltyUntil: Date.now() + PENALTY_MS }))} />
+        <PlayTab profile={profile} visible={tab === 'play'} onMatchEnd={onMatchEnd} adminRef={adminRef} happyHour={happyHour} onToggleSound={toggleSound} username={username} penaltyUntil={profile.penaltyUntil} onAbandon={() => setProfile((p) => ({ ...p, penaltyUntil: Date.now() + PENALTY_MS }))} playApiRef={playApiRef} />
         {tab === 'crates' && <CratesTab profile={profile} onOpen={onOpenCrate} onWatchAd={() => { Sound.unlock(); setAdOpen(true); }} />}
-        {tab === 'inventory' && <InventoryTab profile={profile} onEquip={onEquip} />}
+        {tab === 'inventory' && <InventoryTab profile={profile} onEquip={onEquip} onBuy={onBuy} />}
+        {tab === 'community' && <CommunityTab profile={profile} />}
         {tab === 'profile' && (
-          <ProfileTab profile={profile} onToggleSound={toggleSound} onLogout={onLogout} onReset={() => { setProfile(freshProfile(username)); toast('İlerleme sıfırlandı'); }} />
+          <ProfileTab profile={profile} username={username} onEdit={() => setEditOpen(true)} onView={() => setViewProfile(myId)} onToggleSound={toggleSound} onLogout={onLogout} onReset={() => { setProfile(freshProfile(username)); toast('İlerleme sıfırlandı'); }} />
         )}
       </main>
 
@@ -4089,6 +4277,7 @@ function Game({ username, onLogout }) {
                 <span className="rc-nav-ico"><n.icon size={21} strokeWidth={active ? 2.5 : 2} /></span>
                 <span>{n.name}</span>
                 {n.id === 'crates' && canOpenAny && !active && <span className="rc-nav-dot" />}
+                {n.id === 'community' && reqCount > 0 && <span className="rc-badge" style={{ top: 6, right: 'calc(50% - 26px)' }}>{reqCount}</span>}
               </button>
             );
           })}
@@ -4102,7 +4291,7 @@ function Game({ username, onLogout }) {
       {adminStage === 'gate' && (
         <AdminGate
           onClose={() => setAdminStage(null)}
-          onSuccess={() => { setAdminStage('panel'); addLog('Admin paneline giriş yapıldı'); Sound.reveal('mythic'); }}
+          onSuccess={() => { setAdminStage('panel'); setIsAdmin(true); addLog('Admin paneline giriş yapıldı'); Sound.reveal('mythic'); }}
         />
       )}
       {adminStage === 'panel' && (
@@ -4118,6 +4307,20 @@ function Game({ username, onLogout }) {
           adminRef={adminRef}
           forcedRarity={forcedRarity}
           setForcedRarity={setForcedRarity}
+          adminOpenProfile={(id) => setViewProfile(id)}
+        />
+      )}
+
+      {editOpen && (
+        <ProfileEditor profile={profile} onPatch={(patch) => setProfile((p) => ({ ...p, ...patch }))} onEquip={onEquip} onClose={() => setEditOpen(false)} />
+      )}
+      {viewProfile && <PublicProfileModal key={viewProfile} docId={viewProfile} onClose={() => setViewProfile(null)} />}
+      {chatRoom && <ChatRoomView roomId={chatRoom} profile={profile} onClose={() => setChatRoom(null)} />}
+      {invite && (
+        <InviteBanner
+          invite={invite}
+          onDecline={() => clearInvite(invite)}
+          onAccept={async () => { const inv = invite; clearInvite(inv); await joinByCode(inv.code); }}
         />
       )}
 
@@ -4127,6 +4330,7 @@ function Game({ username, onLogout }) {
         </div>
       )}
     </div>
+    </SocialCtx.Provider>
   );
 }
 
@@ -4146,15 +4350,17 @@ const firebaseConfig = {
 let fbApp = null;
 let db = null;
 let cloudErr = '';
+let fbAuth = null;
 try {
   fbApp = initializeApp(firebaseConfig);
   db = getFirestore(fbApp);
 } catch (e) {
   db = null; cloudErr = String((e && e.message) || e); // Firebase yüklenemezse oyun yerel modda tam çalışır
 }
+try { if (fbApp) { fbAuth = getAuth(fbApp); fbAuth.languageCode = 'tr'; } } catch (e) { fbAuth = null; }
 const cloudOn = () => !!db;
 
-const SYNC_FIELDS = ['nick', 'gold', 'elo', 'inv', 'equipped', 'giftCrates', 'history', 'stats', 'status', 'penaltyUntil', 'onlineSettled'];
+const SYNC_FIELDS = ['nick', 'gold', 'elo', 'inv', 'equipped', 'giftCrates', 'history', 'stats', 'status', 'penaltyUntil', 'onlineSettled', 'avatar', 'bio', 'privacy'];
 const TAKEN_MSG = 'Bu kullanıcı adı zaten alınmış, başka bir isim seçin';
 const NET_MSG = 'Sunucuya bağlanılamadı. İnternetini kontrol edip tekrar dene.';
 
@@ -4193,37 +4399,57 @@ function mirrorLocalAccount(name, hash, createdAt) {
   saveAccounts(acc);
 }
 
-async function cloudRegister(rawName, pw) {
+async function cloudRegister(rawName, pw, rawEmail) {
   const name = String(rawName || '').trim();
   const pass = String(pw || '');
+  const email = String(rawEmail || '').trim().toLowerCase();
   if (name.length < USER_MIN) return { ok: false, error: `Kullanıcı adı en az ${USER_MIN} karakter olmalı.` };
   if (name.length > USER_MAX) return { ok: false, error: `Kullanıcı adı en fazla ${USER_MAX} karakter olabilir.` };
   if (pass.length < PASS_MIN) return { ok: false, error: `Şifre en az ${PASS_MIN} karakter olmalı.` };
   if (SIM_PLAYERS.some((p) => lc(p.nick) === lc(name))) return { ok: false, error: TAKEN_MSG };
   if (!cloudOn()) return registerAccount(name, pass);
+  if (!EMAIL_RE.test(email)) return { ok: false, error: 'Şifre kurtarma için geçerli bir e-posta adresi yaz.' };
   const fresh = freshProfile(name);
   const hash = hashPw(name, pass);
+  try {
+    const pre = await withTimeout(getDoc(userRef(name)), 9000);
+    if (pre.exists()) return { ok: false, error: TAKEN_MSG };
+  } catch (e) {
+    return { ok: false, error: NET_MSG };
+  }
+  let link = {};
+  let note = '';
+  if (fbAuth) {
+    try {
+      link = await withTimeout(createAuthLink(email, pass), 12000);
+    } catch (e) {
+      if (authDisabled(e)) note = 'E-posta kurtarma şu an kapalı; hesabın açıldı, e-postanı sonra Profil → Profili Düzenle\'den bağlayabilirsin.';
+      else return { ok: false, error: authErr(e) };
+    }
+  }
   try {
     await withTimeout(runTransaction(db, async (tx) => {
       const s = await tx.get(userRef(name));
       if (s.exists()) throw new Error('TAKEN');
-      tx.set(userRef(name), clean({ name, nameLower: lc(name), hash, createdAt: Date.now(), updatedAt: Date.now(), ...pickSync(fresh) }));
+      tx.set(userRef(name), clean({ name, nameLower: lc(name), hash, createdAt: Date.now(), updatedAt: Date.now(), lastSeen: Date.now(), ...link, ...pickSync(fresh) }));
     }), 9000);
   } catch (e) {
+    if (link.authUid && fbAuth && fbAuth.currentUser) fbAuth.currentUser.delete().catch(() => {});
     if (e && e.message === 'TAKEN') return { ok: false, error: TAKEN_MSG };
     return { ok: false, error: NET_MSG };
   }
   mirrorLocalAccount(name, hash);
   saveProfile(name, fresh);
   lsSet(LAST_USER_KEY, name);
-  return { ok: true, name };
+  return { ok: true, name, note };
 }
 
 async function cloudLogin(rawName, pw) {
   const name = String(rawName || '').trim();
   const pass = String(pw || '');
-  if (!name) return { ok: false, error: 'Kullanıcı adını gir.' };
+  if (!name) return { ok: false, error: 'Kullanıcı adını veya e-postanı gir.' };
   if (!pass) return { ok: false, error: 'Şifreni gir.' };
+  if (name.includes('@')) return cloudOn() ? emailLogin(name, pass) : { ok: false, error: 'E-posta ile giriş için bulut bağlantısı gerekiyor.' };
   if (!cloudOn()) return loginAccount(name, pass);
   let snap;
   try {
@@ -4248,7 +4474,7 @@ async function cloudLogin(rawName, pw) {
     return { ok: false, error: 'Bu kullanıcı adıyla kayıtlı hesap bulunamadı. Kayıt Ol sekmesini dene.' };
   }
   const d = snap.data();
-  if (d.hash !== hashPw(d.name, pass)) return { ok: false, error: 'Şifre hatalı. Lütfen tekrar dene.' };
+  if (d.hash !== hashPw(d.name, pass)) return { ok: false, error: d.authUid ? 'Şifre hatalı. Şifreni e-postayla sıfırladıysan kullanıcı adı yerine e-postanı yazarak gir.' : 'Şifre hatalı. Lütfen tekrar dene.' };
   if (d.status === 'banned') return { ok: false, error: 'Bu hesap yönetici tarafından banlandı.' };
   mirrorLocalAccount(d.name, d.hash, d.createdAt);
   saveProfile(d.name, normalizeProfile({ ...loadProfile(d.name), ...syncFromDoc(d) }, d.name));
@@ -4422,7 +4648,7 @@ function OnlineLobby({ username, profile, tcId, penaltyLeft, onEnter }) {
     );
   }
 
-  const seat = { id: uid(username), name: username, elo: profile.elo, set: ITEM_BY_ID[profile.equipped.pieces].key, fx: ITEM_BY_ID[profile.equipped.effects].key };
+  const seat = makeSeat(username, profile);
   const create = async () => {
     setErr('');
     if (penaltyLeft > 0) { setErr(`Maç Terk Cezası: ${fmtSec(penaltyLeft)} sonra oda kurabilirsin.`); return; }
@@ -4518,6 +4744,7 @@ function OnlineLobby({ username, profile, tcId, penaltyLeft, onEnter }) {
    20) ONLINE MAÇ EKRANI (oyuncu + izleyici)
    ===================================================================== */
 function OnlineMatch({ code, username, profile, onLeave, onMatchEnd, onAbandon, onToggleSound }) {
+  const socialCtx = useSocial();
   const myId = uid(username);
   const [room, setRoom] = useState(null);
   const [gone, setGone] = useState(null);
@@ -4878,7 +5105,7 @@ function OnlineMatch({ code, username, profile, onLeave, onMatchEnd, onAbandon, 
   const seatInfo = (color) => {
     const s = color === 'w' ? room.white : room.black;
     const me = s && s.id === myId;
-    return { name: s ? (me ? `${s.name} (Sen)` : s.name) : 'Bekleniyor…', sub: s ? `(${s.elo})` : '', icon: User };
+    return { name: s ? (me ? `${s.name} (Sen)` : s.name) : 'Bekleniyor…', sub: s ? `(${s.elo})` : '', icon: User, avatar: s ? (s.av || { t: 'none' }) : undefined, frame: s ? s.fr : undefined, onOpen: s && !me && socialCtx.openProfile ? () => socialCtx.openProfile(s.id) : undefined };
   };
   const isActive = (c) => room.status === 'playing' && !room.result && room.state.turn === c;
   const pairs = [];
@@ -5107,15 +5334,19 @@ function AuthScreen({ onAuth, initialMsg }) {
   const [pw, setPw] = useState('');
   const [show, setShow] = useState(false);
   const [err, setErr] = useState(initialMsg || '');
+  const [email, setEmail] = useState('');
+  const [info, setInfo] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
   const storageOk = useMemo(() => storageWorks(), []);
   const reg = mode === 'register';
+  const forgot = mode === 'forgot';
   const trimmed = name.trim();
   const taken = reg && trimmed.length >= USER_MIN && isNameTaken(trimmed);
 
   const switchMode = (m) => {
     setMode(m);
     setErr('');
+    setInfo('');
     setPw('');
     setName(m === 'login' ? lsGet(LAST_USER_KEY) || '' : '');
   };
@@ -5125,7 +5356,15 @@ function AuthScreen({ onAuth, initialMsg }) {
     if (busy) return;
     setBusy(true);
     setErr('');
-    const res = reg ? await cloudRegister(name, pw) : await cloudLogin(name, pw);
+    setInfo('');
+    if (forgot) {
+      const r = await sendResetMail(email);
+      setBusy(false);
+      if (!r.ok) { setErr(r.error); setShakeKey((k) => k + 1); return; }
+      setInfo('Bu e-postaya bağlı bir hesap varsa sıfırlama bağlantısı gönderildi (gereksiz/spam klasörüne de bak). Yeni şifreni belirledikten sonra Giriş Yap\'ta kullanıcı adı yerine e-postanı yazarak gir.');
+      return;
+    }
+    const res = reg ? await cloudRegister(name, pw, email) : await cloudLogin(name, pw);
     setBusy(false);
     if (!res.ok) {
       setErr(res.error);
@@ -5135,6 +5374,7 @@ function AuthScreen({ onAuth, initialMsg }) {
     }
     Sound.unlock();
     Sound.start();
+    if (res.note) { setInfo(res.note); setTimeout(() => onAuth(res.name), 2600); return; }
     onAuth(res.name);
   };
 
@@ -5166,7 +5406,19 @@ function AuthScreen({ onAuth, initialMsg }) {
             <button type="button" className={`rc-seg-btn ${reg ? 'on' : ''}`} onClick={() => switchMode('register')}><UserPlus size={14} /> Kayıt Ol</button>
           </div>
 
-          <label className="rc-mini-label" htmlFor="rc-user" style={{ marginTop: 16 }}>Kullanıcı adı</label>
+          {forgot ? (
+            <>
+              <div className="rc-row" style={{ gap: 6, fontWeight: 900, marginTop: 16 }}><KeyRound size={16} color={C.gold} /> Şifremi Unuttum</div>
+              <div style={{ fontSize: 12, color: C.muted, marginTop: 6, lineHeight: 1.45 }}>Hesabına bağlı e-postayı yaz; şifre sıfırlama bağlantısı gönderelim.</div>
+              <label className="rc-mini-label" htmlFor="rc-mail-f" style={{ marginTop: 12 }}>E-posta</label>
+              <div style={{ position: 'relative' }}>
+                <Mail size={16} color={C.dim} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }} />
+                <input id="rc-mail-f" type="email" autoComplete="email" autoCapitalize="none" value={email} onChange={(e) => { setEmail(e.target.value); setErr(''); }} placeholder="ornek@gmail.com" className="rc-input" style={{ paddingLeft: 36, fontSize: 16 }} />
+              </div>
+            </>
+          ) : (
+          <>
+          <label className="rc-mini-label" htmlFor="rc-user" style={{ marginTop: 16 }}>{reg ? 'Kullanıcı adı' : 'Kullanıcı adı veya e-posta'}</label>
           <div style={{ position: 'relative' }}>
             <User size={16} color={C.dim} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }} />
             <input
@@ -5176,10 +5428,10 @@ function AuthScreen({ onAuth, initialMsg }) {
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
-              maxLength={USER_MAX}
+              maxLength={reg ? USER_MAX : 80}
               value={name}
               onChange={(e) => { setName(e.target.value); setErr(''); }}
-              placeholder={reg ? `En az ${USER_MIN} karakter` : 'Kullanıcı adın'}
+              placeholder={reg ? `En az ${USER_MIN} karakter` : 'Kullanıcı adın ya da e-postan'}
               className="rc-input"
               style={{ paddingLeft: 36, fontSize: 16 }}
             />
@@ -5210,6 +5462,26 @@ function AuthScreen({ onAuth, initialMsg }) {
             </button>
           </div>
           {reg && pw.length > 0 && pw.length < PASS_MIN && <div style={{ fontSize: 12, fontWeight: 800, color: C.muted, margin: '5px 2px 0' }}>En az {PASS_MIN} karakter ({pw.length}/{PASS_MIN})</div>}
+          {reg && cloudOn() && (
+            <>
+              <label className="rc-mini-label" htmlFor="rc-mail" style={{ marginTop: 14 }}>E-posta (şifre kurtarma için)</label>
+              <div style={{ position: 'relative' }}>
+                <Mail size={16} color={C.dim} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }} />
+                <input id="rc-mail" type="email" autoComplete="email" autoCapitalize="none" value={email} onChange={(e) => { setEmail(e.target.value); setErr(''); }} placeholder="ornek@gmail.com" className="rc-input" style={{ paddingLeft: 36, fontSize: 16 }} />
+              </div>
+              <div style={{ fontSize: 11, color: C.dim, margin: '5px 2px 0' }}>Kimse göremez; sadece şifreni unutursan sıfırlama bağlantısı için kullanılır.</div>
+            </>
+          )}
+          {!reg && (
+            <div style={{ textAlign: 'right', marginTop: 8 }}>
+              <button type="button" onClick={() => switchMode('forgot')} style={{ background: 'transparent', border: 0, padding: 0, color: C.gold, fontWeight: 800, cursor: 'pointer', fontSize: 12 }}>Şifremi unuttum</button>
+            </div>
+          )}
+          </>
+          )}
+          {info && (
+            <div role="status" style={{ marginTop: 14, padding: '10px 12px', borderRadius: 10, background: 'rgba(74,222,128,.1)', border: '1px solid rgba(74,222,128,.4)', color: '#bbf7d0', fontSize: 13, fontWeight: 700, lineHeight: 1.45 }}>{info}</div>
+          )}
 
           {err && (
             <div key={shakeKey} role="alert" className="rc-shake-x" style={{ marginTop: 14, padding: '10px 12px', borderRadius: 10, background: 'rgba(220,38,38,.12)', border: '1px solid rgba(248,113,113,.45)', color: '#fca5a5', fontSize: 13, fontWeight: 800, display: 'flex', gap: 8, alignItems: 'flex-start' }}>
@@ -5219,11 +5491,13 @@ function AuthScreen({ onAuth, initialMsg }) {
           )}
 
           <button type="submit" className="rc-btn rc-btn-gold" style={{ width: '100%', padding: '15px 0', fontSize: 16, marginTop: 16, letterSpacing: '0.06em' }}>
-            {busy ? 'Bağlanıyor…' : reg ? <><UserPlus size={18} /> HESAP OLUŞTUR</> : <><LogIn size={18} /> GİRİŞ YAP</>}
+            {busy ? 'Bağlanıyor…' : forgot ? <><Mail size={18} /> BAĞLANTI GÖNDER</> : reg ? <><UserPlus size={18} /> HESAP OLUŞTUR</> : <><LogIn size={18} /> GİRİŞ YAP</>}
           </button>
 
           <div style={{ fontSize: 12, color: C.muted, textAlign: 'center', marginTop: 14, lineHeight: 1.5 }}>
-            {reg ? (
+            {forgot ? (
+              <button type="button" onClick={() => switchMode('login')} style={{ background: 'transparent', border: 0, padding: 0, color: C.gold, fontWeight: 900, cursor: 'pointer', fontSize: 12 }}>← Girişe dön</button>
+            ) : reg ? (
               <>Yeni hesaplar <b style={{ color: C.gold }}>{START_ELO} ELO</b> ve <b style={{ color: C.gold }}>{DEFAULT_PROFILE.gold} Altın</b> ile başlar.</>
             ) : (
               <>Hesabın yok mu? <button type="button" onClick={() => switchMode('register')} style={{ background: 'transparent', border: 0, padding: 0, color: C.gold, fontWeight: 900, cursor: 'pointer', fontSize: 12 }}>Kayıt Ol</button></>
@@ -5238,6 +5512,1102 @@ function AuthScreen({ onAuth, initialMsg }) {
       </div>
     </div>
   );
+}
+
+/* =====================================================================
+   21) TOPLULUK: LİG, AVATAR & ÇERÇEVE, SIRALAMA, PROFİL, ARKADAŞLIK,
+       MAÇ DAVETİ, SOHBET ODALARI, E-POSTA İLE ŞİFRE KURTARMA
+   ===================================================================== */
+const SocialCtx = React.createContext(null);
+const useSocial = () => React.useContext(SocialCtx) || {};
+
+const ONLINE_WINDOW = 150000;
+const isOnlineAt = (t) => !!t && Date.now() - t < ONLINE_WINDOW;
+function tAgo(t) {
+  if (!t) return 'uzun zaman önce';
+  const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  if (s < 60) return 'az önce';
+  if (s < 3600) return `${Math.floor(s / 60)} dk önce`;
+  if (s < 86400) return `${Math.floor(s / 3600)} sa önce`;
+  return `${Math.floor(s / 86400)} gün önce`;
+}
+function fmtTime(t) {
+  try { return new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; }
+}
+
+/* ---- Lig rütbeleri ---- */
+const TIERS = [
+  { min: 0, name: 'Demir', color: '#94a3b8' },
+  { min: 600, name: 'Bronz', color: '#d08a4e' },
+  { min: 900, name: 'Gümüş', color: '#e2e8f0' },
+  { min: 1200, name: 'Altın', color: '#f5c542' },
+  { min: 1500, name: 'Platin', color: '#5eead4' },
+  { min: 1800, name: 'Elmas', color: '#60a5fa' },
+  { min: 2100, name: 'Büyükusta', color: '#f472b6' },
+];
+function tierOf(elo) {
+  let t = TIERS[0];
+  TIERS.forEach((x) => { if ((elo || 0) >= x.min) t = x; });
+  return t;
+}
+function TierBadge({ elo, small }) {
+  const t = tierOf(elo);
+  return (
+    <span className="rc-pill" style={{ background: `${t.color}1f`, color: t.color, border: `1px solid ${t.color}66`, fontSize: small ? 9 : 10, padding: small ? '1px 6px' : '2px 8px', flexShrink: 0 }}>
+      <Medal size={small ? 9 : 11} /> {t.name}
+    </span>
+  );
+}
+
+/* ---- Çerçeve görünümleri (ITEMS içinde cat: 'frames') ---- */
+const FRAME_FX = {
+  steel: { ring: 'linear-gradient(145deg,#f3f4f6,#6b7280 45%,#e5e7eb 70%,#374151)', glow: 'rgba(203,213,225,.35)' },
+  ice: { ring: 'linear-gradient(145deg,#e0f2fe,#38bdf8 40%,#f0f9ff 60%,#0284c7)', glow: 'rgba(56,189,248,.6)', pulse: true },
+  vine: { ring: 'conic-gradient(#065f46,#34d399,#14532d,#86efac,#065f46)', glow: 'rgba(52,211,153,.45)', deco: 'leaf' },
+  circuit: { ring: 'conic-gradient(#ff2bd6,#22d3ee,#ff2bd6,#22d3ee,#ff2bd6)', glow: 'rgba(255,43,214,.65)', spin: true },
+  ottoman: { ring: 'repeating-conic-gradient(#f5c542 0 15deg,#065f46 15deg 30deg)', glow: 'rgba(245,197,66,.5)' },
+  dragon: { ring: 'conic-gradient(#7f1d1d,#f97316,#fde047,#ef4444,#7f1d1d)', glow: 'rgba(249,115,22,.8)', spin: true, deco: 'flame' },
+  pharaoh: { ring: 'repeating-conic-gradient(#fcd34d 0 10deg,#1d4ed8 10deg 20deg)', glow: 'rgba(252,211,77,.6)', deco: 'sun' },
+  galaxy: { ring: 'conic-gradient(#312e81,#a855f7,#22d3ee,#f0abfc,#312e81)', glow: 'rgba(168,85,247,.75)', spin: true, deco: 'star' },
+  royal: { ring: 'conic-gradient(#fff7cc,#f5c542,#b45309,#fde68a,#f59e0b,#fff7cc)', glow: 'rgba(255,200,40,.9)', spin: true, pulse: true, deco: 'crown' },
+  r_bronze: { ring: 'linear-gradient(145deg,#f6c89f,#a0522d 45%,#e8a76c 70%,#6b3410)', glow: 'rgba(208,138,78,.5)', deco: 'medal' },
+  r_silver: { ring: 'linear-gradient(145deg,#ffffff,#9ca3af 45%,#f1f5f9 70%,#64748b)', glow: 'rgba(226,232,240,.55)', deco: 'medal' },
+  r_gold: { ring: 'linear-gradient(145deg,#fff1b8,#d4a017 45%,#ffe58a 70%,#8a6510)', glow: 'rgba(245,197,66,.65)', deco: 'medal' },
+  r_plat: { ring: 'conic-gradient(#ccfbf1,#14b8a6,#f0fdfa,#0f766e,#ccfbf1)', glow: 'rgba(94,234,212,.65)', pulse: true, deco: 'medal' },
+  r_diamond: { ring: 'conic-gradient(#dbeafe,#3b82f6,#e0f2fe,#1d4ed8,#a5f3fc,#dbeafe)', glow: 'rgba(96,165,250,.8)', spin: true, deco: 'gem' },
+  r_gm: { ring: 'conic-gradient(#fdf2f8,#ec4899,#f5c542,#a855f7,#ec4899,#fdf2f8)', glow: 'rgba(244,114,182,.9)', spin: true, pulse: true, deco: 'crown' },
+  s_night: { ring: 'linear-gradient(145deg,#1e3a8a,#0f172a 50%,#3b82f6)', glow: 'rgba(59,130,246,.45)' },
+  s_rose: { ring: 'linear-gradient(145deg,#ffe4e6,#e11d48 45%,#fecdd3 70%,#9f1239)', glow: 'rgba(244,63,94,.55)' },
+  s_obsidian: { ring: 'conic-gradient(#0b0b0f,#4b5563,#0b0b0f,#a1a1aa,#0b0b0f)', glow: 'rgba(161,161,170,.5)', spin: true, deco: 'gem' },
+  s_aurora: { ring: 'conic-gradient(#22d3ee,#4ade80,#a78bfa,#f472b6,#22d3ee)', glow: 'rgba(74,222,128,.7)', spin: true, pulse: true, deco: 'star' },
+};
+const FRAME_DECO = { crown: Crown, flame: Flame, star: Sparkles, gem: Gem, medal: Award, sun: Star, leaf: Sparkles };
+const FRAME_DECO_COLOR = { crown: '#f5c542', flame: '#fb923c', star: '#e9d5ff', gem: '#93c5fd', medal: '#fde68a', sun: '#fcd34d', leaf: '#86efac' };
+const frameKeyOf = (p) => {
+  const it = p && p.equipped && ITEM_BY_ID[p.equipped.frames];
+  return it ? it.key : 'none';
+};
+
+/* ---- Hazır avatarlar: her taş seti 4 avatar açar (seti sahiplenince kilit kalkar) ---- */
+const AVATAR_PIECES = ['wk', 'wq', 'wn', 'bk'];
+const AVATAR_PRESETS = ITEMS.filter((i) => i.cat === 'pieces').flatMap((it) => AVATAR_PIECES.map((pc) => ({
+  id: `av_${it.key}_${pc}`, set: it.key, piece: pc, itemId: it.id, rarity: it.rarity,
+})));
+const AVATAR_BY_ID = Object.fromEntries(AVATAR_PRESETS.map((a) => [a.id, a]));
+function nameHue(name) {
+  let h = 0;
+  String(name || '?').split('').forEach((ch) => { h = (h * 31 + ch.charCodeAt(0)) % 360; });
+  return h;
+}
+function validAvatar(a) {
+  if (!a || typeof a !== 'object') return { t: 'none' };
+  if (a.t === 'photo' && typeof a.d === 'string' && a.d.startsWith('data:image/') && a.d.length < 160000) return { t: 'photo', d: a.d };
+  if (a.t === 'preset' && AVATAR_BY_ID[a.id]) return { t: 'preset', id: a.id };
+  return { t: 'none' };
+}
+
+const AvatarFace = memo(function AvatarFace({ avatar, name, size }) {
+  const a = validAvatar(avatar);
+  if (a.t === 'photo') return <img src={a.d} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />;
+  if (a.t === 'preset') {
+    const p = AVATAR_BY_ID[a.id];
+    const col = RARITY[p.rarity].color;
+    return (
+      <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: `radial-gradient(circle at 50% 35%, ${col}55, #0d1018 75%)` }}>
+        <div style={{ width: '78%', height: '78%' }}><PieceSVG piece={p.piece} setKey={p.set} /></div>
+      </div>
+    );
+  }
+  const h = nameHue(name);
+  return (
+    <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: `linear-gradient(160deg,hsl(${h},55%,42%),hsl(${(h + 40) % 360},60%,20%))`, color: '#fff', fontWeight: 900, fontSize: Math.max(10, Math.round(size * 0.42)) }}>
+      {String(name || '?').trim().charAt(0).toLocaleUpperCase('tr-TR') || '?'}
+    </div>
+  );
+});
+
+function Avatar({ avatar, frame, size = 44, name, online, onClick }) {
+  const fx = frame && frame !== 'none' ? FRAME_FX[frame] : null;
+  const pad = fx ? Math.max(2, Math.round(size * 0.075)) : 0;
+  const Deco = fx && fx.deco ? FRAME_DECO[fx.deco] : null;
+  const ds = Math.max(10, Math.round(size * 0.3));
+  return (
+    <div onClick={onClick} style={{ position: 'relative', width: size, height: size, flexShrink: 0, cursor: onClick ? 'pointer' : undefined }}>
+      {fx && (
+        <div
+          className={`fr-ring ${fx.spin ? 'fr-spin' : ''} ${fx.pulse ? 'fr-pulse' : ''}`}
+          style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: fx.ring, boxShadow: `0 0 ${Math.max(6, Math.round(size * 0.22))}px ${fx.glow}` }}
+        />
+      )}
+      <div style={{ position: 'absolute', inset: pad, borderRadius: '50%', overflow: 'hidden', background: '#1a2030', border: fx ? '2px solid #0b0d12' : `1px solid ${C.border}` }}>
+        <AvatarFace avatar={avatar} name={name} size={size - pad * 2} />
+      </div>
+      {Deco && (
+        <div style={{ position: 'absolute', left: '50%', top: -Math.round(ds * 0.55), transform: 'translateX(-50%)', color: FRAME_DECO_COLOR[fx.deco], filter: `drop-shadow(0 0 4px ${fx.glow})`, lineHeight: 0 }}>
+          <Deco size={ds} fill={fx.deco === 'crown' || fx.deco === 'flame' ? 'currentColor' : 'none'} strokeWidth={2.2} />
+        </div>
+      )}
+      {online !== undefined && (
+        <span style={{ position: 'absolute', right: Math.round(size * 0.02), bottom: Math.round(size * 0.02), width: Math.max(8, Math.round(size * 0.24)), height: Math.max(8, Math.round(size * 0.24)), borderRadius: '50%', background: online ? C.green : '#475569', border: '2px solid #0b0d12' }} />
+      )}
+    </div>
+  );
+}
+
+/* Fotoğrafı 160x160 kareye kırpıp küçült (buluta ~10 KB gider) */
+function resizePhoto(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\//.test(file.type || '')) { reject(new Error('TYPE')); return; }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('READ'));
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onerror = () => reject(new Error('DECODE'));
+      img.onload = () => {
+        const S = 160;
+        const c = document.createElement('canvas');
+        c.width = S;
+        c.height = S;
+        const ctx = c.getContext('2d');
+        const m = Math.min(img.width, img.height);
+        ctx.drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, S, S);
+        let q = 0.78;
+        let out = c.toDataURL('image/jpeg', q);
+        while (out.length > 60000 && q > 0.35) { q -= 0.12; out = c.toDataURL('image/jpeg', q); }
+        resolve(out);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/* ---- Oyuncu kartı (koltuk) — online odalara avatar/çerçeve/set/efekt taşır ---- */
+function makeSeat(username, profile) {
+  const av = validAvatar(profile.avatar);
+  return {
+    id: uid(username), name: username, elo: profile.elo,
+    set: ITEM_BY_ID[profile.equipped.pieces].key, fx: ITEM_BY_ID[profile.equipped.effects].key,
+    av, fr: frameKeyOf(profile),
+  };
+}
+
+/* ---- Arkadaşlık işlemleri (users/{id}.friends / friendReq) ---- */
+const userDocRef = (id) => doc(db, 'users', id);
+async function sendFriendRequest(myId, myName, targetId) {
+  await updateDoc(userDocRef(targetId), { [`friendReq.${myId}`]: { name: myName, at: Date.now() } });
+}
+async function acceptFriend(myId, myName, otherId, otherName) {
+  const at = Date.now();
+  await updateDoc(userDocRef(myId), { [`friends.${otherId}`]: { name: otherName, at }, [`friendReq.${otherId}`]: deleteField() });
+  await updateDoc(userDocRef(otherId), { [`friends.${myId}`]: { name: myName, at }, [`friendReq.${myId}`]: deleteField() });
+}
+async function declineFriend(myId, otherId) {
+  await updateDoc(userDocRef(myId), { [`friendReq.${otherId}`]: deleteField() });
+}
+async function removeFriend(myId, otherId) {
+  await updateDoc(userDocRef(myId), { [`friends.${otherId}`]: deleteField() });
+  await updateDoc(userDocRef(otherId), { [`friends.${myId}`]: deleteField() }).catch(() => {});
+}
+
+/* ---- Canlı kullanıcı dokümanı ---- */
+function useUserDoc(id) {
+  const [d, setD] = useState(undefined);
+  useEffect(() => {
+    if (!cloudOn() || !id) { setD(null); return undefined; }
+    let unsub = () => {};
+    try {
+      unsub = onSnapshot(userDocRef(id), (s) => setD(s.exists() ? { ...s.data(), _id: s.id } : null), () => setD(null));
+    } catch (e) {
+      setD(null);
+    }
+    return () => unsub();
+  }, [id]);
+  return d;
+}
+
+/* Sohbet için hafif önbellek (fotoğraflı avatarlar mesajlara gömülmez) */
+const MINI_CACHE = new Map();
+function useUserMini(id, enabled) {
+  const [v, setV] = useState(() => (MINI_CACHE.get(id) || {}).v || null);
+  useEffect(() => {
+    if (!enabled || !id || !cloudOn()) return undefined;
+    const c = MINI_CACHE.get(id);
+    if (c && Date.now() - c.t < 300000) { setV(c.v); return undefined; }
+    let live = true;
+    getDoc(userDocRef(id)).then((s) => {
+      const u = s.exists() ? s.data() : null;
+      const val = u ? { avatar: u.avatar, frame: frameKeyOf(u) } : null;
+      MINI_CACHE.set(id, { t: Date.now(), v: val });
+      if (live) setV(val);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [id, enabled]);
+  return v;
+}
+
+/* =====================================================================
+   Herkese açık profil penceresi
+   ===================================================================== */
+const VIS_LABEL = { public: 'Herkese Açık', friends: 'Sadece Arkadaşlar', private: 'Gizli' };
+function canSee(vis, isSelf, isFriend) {
+  if (isSelf) return true;
+  if (vis === 'private') return false;
+  if (vis === 'friends') return isFriend;
+  return true;
+}
+
+function MiniItem({ id, label }) {
+  const it = ITEM_BY_ID[id];
+  if (!it) return null;
+  const r = RARITY[it.rarity];
+  return (
+    <div className="rc-card" style={{ overflow: 'hidden', borderColor: `${r.color}77` }}>
+      <div style={{ height: 58, background: `radial-gradient(circle at 50% 45%, ${r.color}2e, transparent 70%)`, borderBottom: `2px solid ${r.color}` }}>
+        <ItemPreview item={it} compact />
+      </div>
+      <div style={{ padding: '4px 5px 5px' }}>
+        {label && <div style={{ fontSize: 8, color: C.dim, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.06em' }}>{label}</div>}
+        <div className="rc-trunc" style={{ fontSize: 9.5, fontWeight: 900, color: r.color }}>{it.name}</div>
+      </div>
+    </div>
+  );
+}
+
+function PublicProfileModal({ docId, onClose }) {
+  const ctx = useSocial();
+  const d = useUserDoc(docId);
+  const [busy, setBusy] = useState(false);
+  const [tc, setTc] = useState('blitz');
+  const [invCat, setInvCat] = useState('all');
+  const isSelf = docId === ctx.myId;
+  const isFriend = !!(ctx.social.friends && ctx.social.friends[docId]);
+  const incoming = !!(ctx.social.friendReq && ctx.social.friendReq[docId]);
+  const outgoing = !!(d && d.friendReq && d.friendReq[ctx.myId]);
+
+  const run = async (fn, okMsg) => {
+    if (busy) return;
+    setBusy(true);
+    try { await fn(); if (okMsg) ctx.toast(okMsg); } catch (e) { ctx.toast('İşlem başarısız, bağlantını kontrol et'); }
+    setBusy(false);
+  };
+
+  let body;
+  if (d === undefined) body = <div style={{ padding: 40, textAlign: 'center', color: C.muted }}><Globe size={28} className="fx-icon-pulse" color={C.gold} /><div style={{ marginTop: 8 }}>Profil yükleniyor…</div></div>;
+  else if (d === null) body = <div style={{ padding: 30, textAlign: 'center', color: C.muted }}>Oyuncu bulunamadı.</div>;
+  else {
+    const p = normalizeProfile(syncFromDoc(d), d.name);
+    const st = p.stats;
+    const total = st.wins + st.losses + st.draws;
+    const wr = total ? Math.round((st.wins / total) * 100) : 0;
+    const ownCount = p.inv.filter((id) => ITEM_BY_ID[id] && ITEM_BY_ID[id].rarity !== 'default').length;
+    const allCount = ITEMS.filter((i) => i.rarity !== 'default').length;
+    const showInv = canSee(p.privacy.inv, isSelf, isFriend);
+    const showHist = canSee(p.privacy.history, isSelf, isFriend);
+    const online = isOnlineAt(d.lastSeen);
+    const order = ['default', ...RARITY_ORDER];
+    const invList = p.inv.map((id) => ITEM_BY_ID[id]).filter((it) => it && it.rarity !== 'default' && (invCat === 'all' || it.cat === invCat))
+      .sort((a, b) => order.indexOf(b.rarity) - order.indexOf(a.rarity));
+    const friendCount = Object.keys(d.friends || {}).length;
+    body = (
+      <>
+        <div style={{ textAlign: 'center', paddingTop: 14 }}>
+          <div style={{ display: 'inline-block' }}><Avatar avatar={p.avatar} frame={frameKeyOf(p)} size={96} name={d.name} online={online} /></div>
+          <div style={{ fontSize: 20, fontWeight: 900, marginTop: 10 }}>{d.name}</div>
+          <div className="rc-row rc-center" style={{ gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+            <TierBadge elo={p.elo} />
+            <span className="rc-pill" style={{ background: '#121622', border: `1px solid ${C.border}`, fontSize: 11 }}><Trophy size={12} color={C.gold} /> {p.elo}</span>
+            {isFriend && <span className="rc-pill" style={{ background: 'rgba(74,222,128,.12)', border: '1px solid rgba(74,222,128,.4)', color: C.green, fontSize: 10 }}><UserCheck size={11} /> Arkadaş</span>}
+          </div>
+          <div style={{ fontSize: 11, color: online ? C.green : C.dim, marginTop: 6, fontWeight: 800 }}>{online ? '● Çevrimiçi' : `Son görülme: ${tAgo(d.lastSeen || d.updatedAt)}`}</div>
+          {p.bio && <div style={{ fontSize: 13, color: C.text, marginTop: 10, padding: '8px 12px', background: '#0d1018', borderRadius: 12, border: `1px solid ${C.border}`, fontStyle: 'italic' }}>“{p.bio}”</div>}
+        </div>
+
+        <div className="rc-grid g4" style={{ marginTop: 14, gap: 6 }}>
+          {[
+            { l: 'Maç', v: total },
+            { l: 'Kazanma', v: `%${wr}` },
+            { l: 'En İyi', v: st.bestElo },
+            { l: 'Arkadaş', v: friendCount },
+          ].map((x) => (
+            <div key={x.l} className="rc-card" style={{ padding: '8px 4px', textAlign: 'center' }}>
+              <div style={{ fontSize: 15, fontWeight: 900 }}>{x.v}</div>
+              <div style={{ fontSize: 9.5, color: C.muted }}>{x.l}</div>
+            </div>
+          ))}
+        </div>
+
+        <div className="rc-mini-label" style={{ marginTop: 14 }}>Kuşandıkları</div>
+        <div className="rc-grid g4" style={{ gap: 6 }}>
+          <MiniItem id={p.equipped.pieces} label="Set" />
+          <MiniItem id={p.equipped.boards} label="Tahta" />
+          <MiniItem id={p.equipped.effects} label="Efekt" />
+          <MiniItem id={p.equipped.frames} label="Çerçeve" />
+        </div>
+
+        <div className="rc-row rc-between" style={{ marginTop: 14, marginBottom: 4 }}>
+          <span className="rc-mini-label" style={{ margin: 0 }}>Envanter • {ownCount}/{allCount}</span>
+          <span style={{ fontSize: 10, color: C.dim }}>{VIS_LABEL[p.privacy.inv]}</span>
+        </div>
+        {showInv ? (
+          <>
+            <div className="rc-row" style={{ gap: 4, marginBottom: 6, overflowX: 'auto' }}>
+              {[['all', 'Hepsi'], ['pieces', 'Taşlar'], ['boards', 'Tahtalar'], ['effects', 'Efektler'], ['frames', 'Çerçeveler']].map(([k, n]) => (
+                <button key={k} type="button" onClick={() => setInvCat(k)} className={`rc-seg-btn ${invCat === k ? 'on' : ''}`} style={{ flexShrink: 0, padding: '6px 9px', fontSize: 11 }}>{n}</button>
+              ))}
+            </div>
+            {invList.length === 0 ? <div className="rc-card" style={{ padding: 12, fontSize: 12, color: C.muted, textAlign: 'center' }}>Bu kategoride eşya yok.</div> : (
+              <div className="rc-grid g4" style={{ gap: 6 }}>{invList.map((it) => <MiniItem key={it.id} id={it.id} />)}</div>
+            )}
+          </>
+        ) : (
+          <div className="rc-card rc-row rc-center" style={{ padding: 14, gap: 8, fontSize: 12, color: C.muted }}>
+            <Lock size={15} /> {p.privacy.inv === 'friends' ? 'Envanter sadece arkadaşlarına açık.' : 'Bu oyuncu envanterini gizledi.'}
+          </div>
+        )}
+
+        <div className="rc-row rc-between" style={{ marginTop: 14, marginBottom: 4 }}>
+          <span className="rc-mini-label" style={{ margin: 0 }}>Son Maçlar</span>
+          <span style={{ fontSize: 10, color: C.dim }}>{VIS_LABEL[p.privacy.history]}</span>
+        </div>
+        {showHist ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            {p.history.length === 0 && <div className="rc-card" style={{ padding: 12, fontSize: 12, color: C.muted, textAlign: 'center' }}>Henüz maç yok.</div>}
+            {p.history.slice(0, 6).map((h) => {
+              const color = h.outcome === 'win' ? C.green : h.outcome === 'loss' ? C.red : h.outcome === 'draw' ? '#a1a1aa' : '#60a5fa';
+              const label = { win: 'Galibiyet', loss: 'Mağlubiyet', draw: 'Berabere', white: 'Beyaz kazandı', black: 'Siyah kazandı' }[h.outcome] || '';
+              return (
+                <div key={h.id} className="rc-card rc-row" style={{ gap: 8, padding: '7px 9px' }}>
+                  <div style={{ width: 4, alignSelf: 'stretch', borderRadius: 99, background: color }} />
+                  <div className="rc-trunc" style={{ flex: 1, fontSize: 12, fontWeight: 800 }}>
+                    {h.mode === 'online' ? `Online • ${h.opp || 'Rakip'}` : h.mode === 'ai' ? `Bot • ${(BOT_LEVELS[h.level] || {}).name || ''}` : 'Arkadaşıyla'} <span style={{ color: C.muted, fontWeight: 600 }}>— {label}</span>
+                  </div>
+                  {(h.mode === 'ai' || h.mode === 'online') && <span style={{ fontSize: 12, fontWeight: 900, color: h.eloDelta >= 0 ? C.green : C.red }}>{h.eloDelta >= 0 ? '+' : ''}{h.eloDelta}</span>}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="rc-card rc-row rc-center" style={{ padding: 14, gap: 8, fontSize: 12, color: C.muted }}>
+            <Lock size={15} /> {p.privacy.history === 'friends' ? 'Maç geçmişi sadece arkadaşlarına açık.' : 'Bu oyuncu maç geçmişini gizledi.'}
+          </div>
+        )}
+
+        {isSelf ? (
+          <div className="rc-card" style={{ marginTop: 14, padding: 10, fontSize: 12, color: C.muted, textAlign: 'center' }}>Başkaları profilini böyle görüyor. Düzenlemek için Profil sekmesindeki <b style={{ color: C.gold }}>Profili Düzenle</b>.</div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14 }}>
+            {isFriend ? (
+              <>
+                <div className="rc-card" style={{ padding: 10 }}>
+                  <div className="rc-mini-label">Maça Davet Et</div>
+                  <div className="rc-grid g4" style={{ gap: 4 }}>
+                    {TIME_CONTROLS.map((t) => (
+                      <button key={t.id} type="button" onClick={() => setTc(t.id)} className={`rc-seg-btn ${tc === t.id ? 'on' : ''}`} style={{ padding: '7px 2px', fontSize: 11 }}>{t.name}</button>
+                    ))}
+                  </div>
+                  <button type="button" disabled={busy} onClick={() => run(() => ctx.inviteToMatch(docId, d.name, tc))} className="rc-btn rc-btn-gold" style={{ width: '100%', padding: '11px 0', marginTop: 8 }}>
+                    <Swords size={16} /> Oda Kur & Davet Gönder
+                  </button>
+                </div>
+                <button type="button" disabled={busy} onClick={() => run(() => removeFriend(ctx.myId, docId), 'Arkadaşlıktan çıkarıldı')} className="rc-btn rc-btn-danger" style={{ padding: '10px 0' }}>
+                  <UserMinus size={15} /> Arkadaşlıktan Çıkar
+                </button>
+              </>
+            ) : incoming ? (
+              <div className="rc-grid g2">
+                <button type="button" disabled={busy} onClick={() => run(() => declineFriend(ctx.myId, docId), 'İstek reddedildi')} className="rc-btn rc-btn-danger" style={{ padding: '11px 0' }}><X size={15} /> Reddet</button>
+                <button type="button" disabled={busy} onClick={() => run(() => acceptFriend(ctx.myId, ctx.username, docId, d.name), 'Artık arkadaşsınız!')} className="rc-btn rc-btn-gold" style={{ padding: '11px 0' }}><UserCheck size={15} /> İsteği Kabul Et</button>
+              </div>
+            ) : outgoing ? (
+              <button type="button" disabled className="rc-btn rc-btn-dark" style={{ padding: '11px 0' }}><Clock size={15} /> Arkadaşlık isteği gönderildi</button>
+            ) : (
+              <button type="button" disabled={busy} onClick={() => run(() => sendFriendRequest(ctx.myId, ctx.username, docId), 'Arkadaşlık isteği gönderildi')} className="rc-btn rc-btn-gold" style={{ padding: '12px 0' }}>
+                <UserPlus size={16} /> Arkadaş Ekle
+              </button>
+            )}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div className="rc-overlay pop-in" style={{ zIndex: 90, alignItems: 'flex-end', padding: 0 }} onClick={onClose}>
+      <div className="rc-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="rc-row rc-between" style={{ position: 'sticky', top: 0, zIndex: 2, padding: '12px 14px', background: '#121622', borderBottom: `1px solid ${C.border}` }}>
+          <span className="rc-row" style={{ gap: 6, fontWeight: 900 }}><User size={16} color={C.gold} /> Oyuncu Profili</span>
+          <button type="button" onClick={onClose} className="rc-btn rc-btn-dark" style={{ width: 34, height: 34, borderRadius: 10 }}><X size={16} /></button>
+        </div>
+        <div style={{ padding: '6px 14px 24px' }}>{body}</div>
+      </div>
+    </div>
+  );
+}
+
+/* =====================================================================
+   Profil düzenleyici (avatar, çerçeve, hakkımda, gizlilik, e-posta)
+   ===================================================================== */
+function ProfileEditor({ profile, onPatch, onEquip, onClose }) {
+  const ctx = useSocial();
+  const fileRef = useRef(null);
+  const [bio, setBio] = useState(profile.bio || '');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [email, setEmail] = useState('');
+  const [emailPw, setEmailPw] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const frames = ITEMS.filter((i) => i.cat === 'frames' && profile.inv.includes(i.id));
+  const myFrame = frameKeyOf(profile);
+  const av = validAvatar(profile.avatar);
+
+  const onFile = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    setPhotoBusy(true);
+    setMsg('');
+    try {
+      const d = await resizePhoto(f);
+      onPatch({ avatar: { t: 'photo', d } });
+      setMsg('Profil fotoğrafı güncellendi.');
+    } catch (err) {
+      setMsg('Bu dosya açılamadı. JPG veya PNG bir fotoğraf seç.');
+    }
+    setPhotoBusy(false);
+  };
+
+  const linkEmail = async () => {
+    setMsg('');
+    setEmailBusy(true);
+    const r = await linkEmailToAccount(ctx.username, ctx.social.hash, email, emailPw);
+    setEmailBusy(false);
+    if (r.ok) { setEmail(''); setEmailPw(''); setMsg('E-posta hesabına bağlandı. Şifreni unutursan bununla sıfırlayabilirsin.'); } else setMsg(r.error);
+  };
+
+  const vis = profile.privacy || { inv: 'public', history: 'public' };
+  const setVis = (k, v) => onPatch({ privacy: { ...vis, [k]: v } });
+
+  return (
+    <div className="rc-overlay pop-in" style={{ zIndex: 91, alignItems: 'flex-end', padding: 0 }} onClick={onClose}>
+      <div className="rc-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="rc-row rc-between" style={{ position: 'sticky', top: 0, zIndex: 2, padding: '12px 14px', background: '#121622', borderBottom: `1px solid ${C.border}` }}>
+          <span className="rc-row" style={{ gap: 6, fontWeight: 900 }}><Pencil size={16} color={C.gold} /> Profili Düzenle</span>
+          <button type="button" onClick={onClose} className="rc-btn rc-btn-dark" style={{ width: 34, height: 34, borderRadius: 10 }}><Check size={16} /></button>
+        </div>
+        <div style={{ padding: '12px 14px 28px' }}>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ display: 'inline-block', marginTop: 10 }}><Avatar avatar={av} frame={myFrame} size={104} name={ctx.username} /></div>
+            <div style={{ fontWeight: 900, fontSize: 18, marginTop: 8 }}>{ctx.username}</div>
+            <div style={{ marginTop: 4 }}><TierBadge elo={profile.elo} /></div>
+          </div>
+          {msg && <div className="rc-card" style={{ marginTop: 12, padding: '9px 12px', fontSize: 12, fontWeight: 800, color: C.gold, borderColor: 'rgba(245,197,66,.4)' }}>{msg}</div>}
+
+          <div className="rc-mini-label" style={{ marginTop: 16 }}>Profil Resmi</div>
+          <input ref={fileRef} type="file" accept="image/*" onChange={onFile} style={{ display: 'none' }} />
+          <div className="rc-grid g2">
+            <button type="button" disabled={photoBusy} onClick={() => fileRef.current && fileRef.current.click()} className="rc-btn rc-btn-gold" style={{ padding: '11px 0' }}><Camera size={16} /> {photoBusy ? 'Yükleniyor…' : 'Fotoğraf Yükle'}</button>
+            <button type="button" disabled={av.t === 'none'} onClick={() => onPatch({ avatar: { t: 'none' } })} className="rc-btn rc-btn-dark" style={{ padding: '11px 0' }}><Trash2 size={15} /> Kaldır</button>
+          </div>
+          <div style={{ fontSize: 10.5, color: C.dim, marginTop: 6, lineHeight: 1.4 }}>Fotoğraf küçültülüp herkese görünür. Uygunsuz fotoğraflar yönetici tarafından kaldırılır.</div>
+
+          <div className="rc-mini-label" style={{ marginTop: 14 }}>Hazır Avatarlar <span style={{ textTransform: 'none', letterSpacing: 0, color: C.dim, fontWeight: 700 }}>• taş setini açınca kilidi kalkar</span></div>
+          <div className="rc-grid g5" style={{ gap: 8 }}>
+            {AVATAR_PRESETS.map((a) => {
+              const own = profile.inv.includes(a.itemId);
+              const on = av.t === 'preset' && av.id === a.id;
+              return (
+                <button key={a.id} type="button" disabled={!own} onClick={() => onPatch({ avatar: { t: 'preset', id: a.id } })} title={own ? '' : `${ITEM_BY_ID[a.itemId].name} setini aç`}
+                  style={{ position: 'relative', padding: 0, border: 0, background: 'transparent', cursor: own ? 'pointer' : 'not-allowed', borderRadius: '50%', outline: on ? `2px solid ${C.gold}` : 'none', outlineOffset: 2 }}>
+                  <div style={{ width: '100%', aspectRatio: '1 / 1', borderRadius: '50%', overflow: 'hidden', border: `1px solid ${C.border}`, opacity: own ? 1 : 0.32 }}>
+                    <AvatarFace avatar={{ t: 'preset', id: a.id }} size={56} />
+                  </div>
+                  {!own && <Lock size={13} color="#cbd5e1" style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)' }} />}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="rc-mini-label" style={{ marginTop: 16 }}>Çerçeve <span style={{ textTransform: 'none', letterSpacing: 0, color: C.dim, fontWeight: 700 }}>• tümü Dolap → Çerçeve'de</span></div>
+          <div className="rc-grid g4" style={{ gap: 8 }}>
+            {frames.map((it) => {
+              const on = profile.equipped.frames === it.id;
+              return (
+                <button key={it.id} type="button" onClick={() => onEquip(it.id)} className={`rc-chip rc-chip-c ${on ? 'on' : ''}`} style={{ padding: '10px 2px 6px' }}>
+                  <Avatar avatar={av} frame={it.key} size={46} name={ctx.username} />
+                  <span className="rc-trunc" style={{ fontSize: 9, fontWeight: 800, marginTop: 6, maxWidth: '100%', color: RARITY[it.rarity].color }}>{it.name}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="rc-mini-label" style={{ marginTop: 16 }}>Hakkımda ({bio.length}/80)</div>
+          <div className="rc-row" style={{ gap: 6 }}>
+            <input value={bio} maxLength={80} onChange={(e) => setBio(e.target.value)} placeholder="Örn: Sicilya savunması aşığı ♟" className="rc-input" style={{ fontSize: 15 }} />
+            <button type="button" onClick={() => { onPatch({ bio: cleanText(bio).slice(0, 80) }); setMsg('Hakkımda kaydedildi.'); }} className="rc-btn rc-btn-gold" style={{ padding: '0 14px', alignSelf: 'stretch' }}>Kaydet</button>
+          </div>
+
+          <div className="rc-mini-label" style={{ marginTop: 16 }}>Gizlilik</div>
+          {[['inv', 'Envanterim', Package], ['history', 'Maç Geçmişim', History]].map(([k, n, Ic]) => (
+            <div key={k} className="rc-card" style={{ padding: 10, marginBottom: 6 }}>
+              <div className="rc-row" style={{ gap: 6, fontSize: 13, fontWeight: 800, marginBottom: 6 }}><Ic size={14} color={C.gold} /> {n} kimler görebilir?</div>
+              <div className="rc-seg">
+                {['public', 'friends', 'private'].map((v) => (
+                  <button key={v} type="button" onClick={() => setVis(k, v)} className={`rc-seg-btn ${vis[k] === v ? 'on' : ''}`} style={{ fontSize: 11 }}>
+                    {v === 'public' ? <Globe size={12} /> : v === 'friends' ? <Users size={12} /> : <Lock size={12} />} {v === 'public' ? 'Herkes' : v === 'friends' ? 'Arkadaşlar' : 'Gizli'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+
+          <div className="rc-mini-label" style={{ marginTop: 16 }}>Şifre Kurtarma E-postası</div>
+          {ctx.social.authUid ? (
+            <div className="rc-card rc-row" style={{ padding: 12, gap: 8, fontSize: 13 }}>
+              <Mail size={16} color={C.green} />
+              <span style={{ flex: 1 }}>Bağlı: <b>{ctx.social.emailHint || 'e-posta'}</b></span>
+              <Check size={16} color={C.green} />
+            </div>
+          ) : (
+            <div className="rc-card" style={{ padding: 12 }}>
+              <div style={{ fontSize: 12, color: C.muted, marginBottom: 8, lineHeight: 1.4 }}>E-posta bağlarsan şifreni unuttuğunda sıfırlama bağlantısı alırsın.</div>
+              <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoCapitalize="none" placeholder="E-posta adresin" className="rc-input" style={{ fontSize: 15, marginBottom: 6 }} />
+              <input value={emailPw} onChange={(e) => setEmailPw(e.target.value)} type="password" placeholder="Mevcut şifren (onay için)" className="rc-input" style={{ fontSize: 15 }} />
+              <button type="button" disabled={emailBusy || !email || !emailPw} onClick={linkEmail} className="rc-btn rc-btn-gold" style={{ width: '100%', padding: '11px 0', marginTop: 8 }}><Mail size={15} /> {emailBusy ? 'Bağlanıyor…' : 'E-postayı Bağla'}</button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* =====================================================================
+   Topluluk sekmesi: Sıralama • Sohbet • Arkadaşlar
+   ===================================================================== */
+function CommunityTab({ profile }) {
+  const ctx = useSocial();
+  const [seg, setSeg] = useState('rank');
+  const reqCount = Object.keys(ctx.social.friendReq || {}).length;
+  if (!cloudOn()) {
+    return (
+      <div className="rc-container">
+        <div className="rc-h1">Topluluk</div>
+        <div className="rc-card" style={{ padding: 14, marginTop: 12, fontSize: 13, color: C.muted }}><CloudOff size={16} /> Sıralama, sohbet ve arkadaşlık için bulut bağlantısı gerekiyor.</div>
+      </div>
+    );
+  }
+  return (
+    <div className="rc-container">
+      <div className="rc-h1">Topluluk</div>
+      <div className="rc-seg" style={{ marginTop: 10 }}>
+        <button type="button" onClick={() => setSeg('rank')} className={`rc-seg-btn ${seg === 'rank' ? 'on' : ''}`}><Medal size={14} /> Sıralama</button>
+        <button type="button" onClick={() => setSeg('chat')} className={`rc-seg-btn ${seg === 'chat' ? 'on' : ''}`}><MessageCircle size={14} /> Sohbet</button>
+        <button type="button" onClick={() => setSeg('friends')} className={`rc-seg-btn ${seg === 'friends' ? 'on' : ''}`} style={{ position: 'relative' }}>
+          <Users size={14} /> Arkadaşlar
+          {reqCount > 0 && <span className="rc-badge">{reqCount}</span>}
+        </button>
+      </div>
+      {seg === 'rank' && <LeaderboardView profile={profile} />}
+      {seg === 'chat' && <ChatLobby profile={profile} />}
+      {seg === 'friends' && <FriendsView profile={profile} />}
+    </div>
+  );
+}
+
+function LeaderRow({ u, rank, me, onOpen }) {
+  const medal = rank === 1 ? '#f5c542' : rank === 2 ? '#e2e8f0' : rank === 3 ? '#d08a4e' : null;
+  return (
+    <button type="button" onClick={onOpen} className="rc-card rc-row" style={{ width: '100%', gap: 10, padding: '8px 10px', textAlign: 'left', cursor: 'pointer', borderColor: me ? 'rgba(245,197,66,.6)' : medal ? `${medal}55` : C.border, background: me ? 'linear-gradient(90deg,rgba(245,197,66,.12),#121622)' : '#121622', color: C.text }}>
+      <span style={{ width: 26, textAlign: 'center', fontWeight: 900, fontSize: medal ? 16 : 13, color: medal || C.muted, flexShrink: 0 }}>{rank}</span>
+      <Avatar avatar={u.avatar} frame={frameKeyOf(u)} size={40} name={u.name} online={isOnlineAt(u.lastSeen)} />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="rc-row" style={{ gap: 6 }}>
+          <span className="rc-trunc" style={{ fontWeight: 900, fontSize: 14 }}>{u.name}{me ? ' (Sen)' : ''}</span>
+        </div>
+        <div style={{ marginTop: 3 }}><TierBadge elo={u.elo} small /></div>
+      </div>
+      <span className="rc-row" style={{ gap: 4, fontWeight: 900, fontSize: 15, flexShrink: 0 }}><Trophy size={14} color={medal || C.gold} />{u.elo}</span>
+    </button>
+  );
+}
+
+function LeaderboardView({ profile }) {
+  const ctx = useSocial();
+  const [list, setList] = useState(null);
+  const [err, setErr] = useState('');
+  const [mode, setMode] = useState('global');
+  const [search, setSearch] = useState('');
+  const [searchMsg, setSearchMsg] = useState('');
+  useEffect(() => {
+    let unsub = () => {};
+    try {
+      unsub = onSnapshot(query(collection(db, 'users'), orderBy('elo', 'desc'), limit(100)), (qs) => {
+        const arr = [];
+        qs.forEach((s) => { const u = s.data(); if (u && u.name && u.status !== 'banned') arr.push({ ...u, _id: s.id }); });
+        setList(arr);
+      }, () => setErr('Sıralama yüklenemedi.'));
+    } catch (e) {
+      setErr('Sıralama yüklenemedi.');
+    }
+    return () => unsub();
+  }, []);
+  const friendIds = Object.keys(ctx.social.friends || {});
+  const shown = (list || []).filter((u) => mode === 'global' || u._id === ctx.myId || friendIds.includes(u._id));
+  const myIdx = (list || []).findIndex((u) => u._id === ctx.myId);
+
+  const doSearch = async () => {
+    const n = search.trim();
+    if (!n) return;
+    setSearchMsg('');
+    try {
+      const s = await getDoc(userRef(n));
+      if (s.exists()) { ctx.openProfile(s.id); setSearch(''); } else setSearchMsg(`"${n}" adlı oyuncu bulunamadı.`);
+    } catch (e) {
+      setSearchMsg('Arama başarısız.');
+    }
+  };
+
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div className="rc-card rc-row" style={{ padding: 12, gap: 12, background: 'linear-gradient(135deg,#1c2235,#121622)' }}>
+        <Avatar avatar={profile.avatar} frame={frameKeyOf(profile)} size={52} name={ctx.username} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 11, color: C.muted, fontWeight: 800 }}>DÜNYA SIRAN</div>
+          <div style={{ fontSize: 24, fontWeight: 900, color: C.gold, lineHeight: 1.1 }}>{list === null ? '…' : myIdx >= 0 ? `#${myIdx + 1}` : '100+'}</div>
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          <TierBadge elo={profile.elo} />
+          <div className="rc-row" style={{ gap: 4, justifyContent: 'flex-end', fontWeight: 900, marginTop: 4 }}><Trophy size={14} color={C.gold} />{profile.elo}</div>
+        </div>
+      </div>
+
+      <div className="rc-row" style={{ gap: 6, marginTop: 10 }}>
+        <input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') doSearch(); }} placeholder="Oyuncu ara (kullanıcı adı)" autoCapitalize="none" className="rc-input" style={{ fontSize: 15 }} />
+        <button type="button" onClick={doSearch} className="rc-btn rc-btn-dark" style={{ padding: '0 14px', alignSelf: 'stretch' }}><Search size={16} /></button>
+      </div>
+      {searchMsg && <div style={{ fontSize: 12, color: C.red, fontWeight: 800, marginTop: 5 }}>{searchMsg}</div>}
+
+      <div className="rc-seg" style={{ marginTop: 10, gridTemplateColumns: 'repeat(2,minmax(0,1fr))' }}>
+        <button type="button" onClick={() => setMode('global')} className={`rc-seg-btn ${mode === 'global' ? 'on' : ''}`}><Globe size={13} /> Dünya (İlk 100)</button>
+        <button type="button" onClick={() => setMode('friends')} className={`rc-seg-btn ${mode === 'friends' ? 'on' : ''}`}><Users size={13} /> Arkadaşlarım</button>
+      </div>
+
+      <div className="rc-row" style={{ gap: 5, flexWrap: 'wrap', marginTop: 10 }}>
+        {TIERS.map((t) => <span key={t.name} className="rc-pill" style={{ background: `${t.color}14`, color: t.color, border: `1px solid ${t.color}44`, fontSize: 9, padding: '2px 7px' }}>{t.name} {t.min}+</span>)}
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
+        {err && <div className="rc-card" style={{ padding: 12, color: C.red, fontSize: 13 }}>{err}</div>}
+        {list === null && !err && <div className="rc-card" style={{ padding: 16, textAlign: 'center', color: C.muted, fontSize: 13 }}>Sıralama yükleniyor…</div>}
+        {list !== null && shown.length === 0 && <div className="rc-card" style={{ padding: 16, textAlign: 'center', color: C.muted, fontSize: 13 }}>{mode === 'friends' ? 'İlk 100\'de arkadaşın yok. Arkadaşlar sekmesinden ekle!' : 'Henüz oyuncu yok.'}</div>}
+        {shown.map((u) => <LeaderRow key={u._id} u={u} rank={list.indexOf(u) + 1} me={u._id === ctx.myId} onOpen={() => ctx.openProfile(u._id)} />)}
+      </div>
+    </div>
+  );
+}
+
+function FriendRow({ id, info }) {
+  const ctx = useSocial();
+  const d = useUserDoc(id);
+  const u = d || { name: (info && info.name) || id };
+  const online = d ? isOnlineAt(d.lastSeen) : false;
+  return (
+    <button type="button" onClick={() => ctx.openProfile(id)} className="rc-card rc-row" style={{ width: '100%', gap: 10, padding: '8px 10px', textAlign: 'left', cursor: 'pointer', color: C.text }}>
+      <Avatar avatar={d && d.avatar} frame={d ? frameKeyOf(d) : 'none'} size={42} name={u.name} online={online} />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="rc-trunc" style={{ fontWeight: 900, fontSize: 14 }}>{u.name}</div>
+        <div style={{ fontSize: 11, color: online ? C.green : C.dim, fontWeight: 700 }}>{d === undefined ? '…' : online ? 'Çevrimiçi' : `Son görülme: ${tAgo(d && (d.lastSeen || d.updatedAt))}`}</div>
+      </div>
+      {d && <span className="rc-row" style={{ gap: 4, fontWeight: 900 }}><Trophy size={13} color={C.gold} />{d.elo}</span>}
+      <ChevronRight size={16} color={C.dim} />
+    </button>
+  );
+}
+
+function FriendsView() {
+  const ctx = useSocial();
+  const [name, setName] = useState('');
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const reqs = Object.entries(ctx.social.friendReq || {}).sort((a, b) => (b[1].at || 0) - (a[1].at || 0));
+  const friends = Object.entries(ctx.social.friends || {}).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name), 'tr'));
+
+  const add = async () => {
+    const n = name.trim();
+    if (!n || busy) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const s = await getDoc(userRef(n));
+      if (!s.exists()) setMsg({ bad: true, t: `"${n}" adlı oyuncu bulunamadı.` });
+      else if (s.id === ctx.myId) setMsg({ bad: true, t: 'Kendini ekleyemezsin 🙂' });
+      else if (ctx.social.friends && ctx.social.friends[s.id]) setMsg({ bad: true, t: 'Zaten arkadaşsınız.' });
+      else if (ctx.social.friendReq && ctx.social.friendReq[s.id]) { await acceptFriend(ctx.myId, ctx.username, s.id, s.data().name); setMsg({ t: 'O sana zaten istek atmıştı — artık arkadaşsınız!' }); }
+      else { await sendFriendRequest(ctx.myId, ctx.username, s.id); setMsg({ t: `${s.data().name} oyuncusuna istek gönderildi.` }); setName(''); }
+    } catch (e) {
+      setMsg({ bad: true, t: 'İstek gönderilemedi.' });
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div className="rc-card" style={{ padding: 12 }}>
+        <div className="rc-row" style={{ gap: 6, fontWeight: 900, marginBottom: 8 }}><UserPlus size={16} color={C.gold} /> Arkadaş Ekle</div>
+        <div className="rc-row" style={{ gap: 6 }}>
+          <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} placeholder="Kullanıcı adı" autoCapitalize="none" className="rc-input" style={{ fontSize: 15 }} />
+          <button type="button" disabled={busy || !name.trim()} onClick={add} className="rc-btn rc-btn-gold" style={{ padding: '0 14px', alignSelf: 'stretch' }}>Ekle</button>
+        </div>
+        {msg && <div style={{ fontSize: 12, fontWeight: 800, marginTop: 6, color: msg.bad ? C.red : C.green }}>{msg.t}</div>}
+      </div>
+
+      {reqs.length > 0 && (
+        <>
+          <div className="rc-mini-label" style={{ marginTop: 14 }}>Gelen İstekler ({reqs.length})</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {reqs.map(([id, r]) => (
+              <div key={id} className="rc-card rc-row" style={{ gap: 8, padding: '8px 10px', borderColor: 'rgba(245,197,66,.45)' }}>
+                <button type="button" onClick={() => ctx.openProfile(id)} style={{ flex: 1, minWidth: 0, background: 'transparent', border: 0, color: C.text, textAlign: 'left', cursor: 'pointer', padding: 0 }}>
+                  <div className="rc-trunc" style={{ fontWeight: 900 }}>{r.name}</div>
+                  <div style={{ fontSize: 11, color: C.dim }}>{tAgo(r.at)}</div>
+                </button>
+                <button type="button" onClick={() => declineFriend(ctx.myId, id).catch(() => {})} className="rc-btn rc-btn-danger" style={{ width: 38, height: 38 }}><X size={16} /></button>
+                <button type="button" onClick={() => acceptFriend(ctx.myId, ctx.username, id, r.name).then(() => ctx.toast(`${r.name} artık arkadaşın!`)).catch(() => {})} className="rc-btn rc-btn-gold" style={{ height: 38, padding: '0 12px' }}><UserCheck size={15} /> Kabul</button>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      <div className="rc-mini-label" style={{ marginTop: 14 }}>Arkadaşlarım ({friends.length})</div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {friends.length === 0 && <div className="rc-card" style={{ padding: 16, textAlign: 'center', fontSize: 13, color: C.muted }}>Henüz arkadaşın yok. Sıralamadan ya da sohbetten birine dokunup ekleyebilirsin.</div>}
+        {friends.slice(0, 60).map(([id, info]) => <FriendRow key={id} id={id} info={info} />)}
+      </div>
+    </div>
+  );
+}
+
+/* =====================================================================
+   Sohbet odaları — chats/{oda}/msgs/{mesaj}
+   ===================================================================== */
+const CHAT_ROOMS = [
+  { id: 'genel', name: 'Kraliyet Meydanı', desc: 'Herkesin buluştuğu ana sohbet', icon: Crown, color: '#f5c542' },
+  { id: 'meydan', name: 'Meydan Okuma Arenası', desc: 'Rakip ara, tek dokunuşla oda paylaş', icon: Swords, color: '#f87171' },
+  { id: 'taktik', name: 'Taktik & Açılışlar', desc: 'Açılışlar, oyun sonları, bulmacalar', icon: Target, color: '#60a5fa' },
+  { id: 'koleksiyon', name: 'Kasa & Koleksiyon', desc: 'Efsanevi düşüşler burada yayınlanır', icon: Gem, color: '#d32ce6' },
+  { id: 'yardim', name: 'Çaylak Köşesi', desc: 'Yeni başlayanlar soru sorar, ustalar yardım eder', icon: Shield, color: '#4ade80' },
+  { id: 'elit', name: 'Elit Salon', desc: 'Sadece Altın lig (1200+ ELO) yazabilir', icon: Award, color: '#f472b6', minElo: 1200 },
+];
+const CHAT_BY_ID = Object.fromEntries(CHAT_ROOMS.map((r) => [r.id, r]));
+const CHAT_MAX = 200;
+const CHAT_GAP_MS = 1500;
+const BAD_WORDS = ['amk', 'aq', 'amq', 'orospu', 'orospu çocuğu', 'oç', 'piç', 'sik', 'sikerim', 'siktir', 'yarrak', 'yarak', 'göt', 'götveren', 'amına', 'amcık', 'pezevenk', 'kahpe', 'ibne', 'fuck', 'shit', 'bitch'];
+const BAD_SET = new Set(BAD_WORDS);
+function cleanText(t) {
+  return String(t || '').replace(/\s+/g, ' ').trim().split(' ').map((w) => {
+    const n = w.toLocaleLowerCase('tr-TR').replace(/[^a-zçğıöşü]/g, '');
+    if (!n) return w;
+    if (BAD_SET.has(n) || /^(orospu|siktir|sikeyim|amına|yarra|pezeven|amcı)/.test(n)) return '*'.repeat(Math.min(6, w.length));
+    return w;
+  }).join(' ');
+}
+const chatCol = (room) => collection(db, 'chats', room, 'msgs');
+function chatAuthor(username, profile) {
+  const av = validAvatar(profile.avatar);
+  return { uid: uid(username), name: username, elo: profile.elo, fr: frameKeyOf(profile), av: av.t === 'photo' ? { t: 'ref' } : av };
+}
+function postDropMessage(username, profile, item) {
+  if (!cloudOn() || !item) return;
+  addDoc(chatCol('koleksiyon'), { ...chatAuthor(username, profile), kind: 'drop', item: item.id, text: '', at: Date.now() }).catch(() => {});
+}
+
+function ChatLobby({ profile }) {
+  const ctx = useSocial();
+  return (
+    <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {CHAT_ROOMS.map((r) => {
+        const locked = r.minElo && profile.elo < r.minElo;
+        return (
+          <button key={r.id} type="button" onClick={() => ctx.openChat(r.id)} className="rc-card rc-row" style={{ width: '100%', gap: 12, padding: 12, textAlign: 'left', cursor: 'pointer', color: C.text, borderColor: `${r.color}44`, background: `linear-gradient(110deg, ${r.color}14, #121622 60%)` }}>
+            <div style={{ width: 44, height: 44, borderRadius: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', background: `${r.color}22`, border: `1px solid ${r.color}66`, color: r.color, flexShrink: 0 }}><r.icon size={22} /></div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="rc-row" style={{ gap: 6, fontWeight: 900, fontSize: 15 }}><Hash size={13} color={r.color} />{r.name}</div>
+              <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{r.desc}</div>
+            </div>
+            {locked ? <Lock size={16} color={C.dim} /> : <ChevronRight size={18} color={C.dim} />}
+          </button>
+        );
+      })}
+      <div style={{ fontSize: 11, color: C.dim, textAlign: 'center', marginTop: 4, lineHeight: 1.5 }}>Saygılı ol: küfür otomatik sansürlenir, kuralları çiğneyenler susturulur veya banlanır.</div>
+    </div>
+  );
+}
+
+function ChatMessage({ m, mine, onOpen, admin, onDelete, onMute }) {
+  const needFetch = m.av && m.av.t === 'ref';
+  const mini = useUserMini(m.uid, needFetch);
+  const avatar = needFetch ? (mini && mini.avatar) : m.av;
+  const t = tierOf(m.elo);
+  if (m.kind === 'drop') {
+    const it = ITEM_BY_ID[m.item];
+    if (!it) return null;
+    const r = RARITY[it.rarity];
+    return (
+      <div className="rc-card rc-row" style={{ gap: 10, padding: 10, margin: '4px 0', borderColor: `${r.color}88`, background: `linear-gradient(110deg, ${r.color}22, #121622 70%)`, boxShadow: `0 0 18px ${r.color}33` }}>
+        <div style={{ width: 54, height: 54, flexShrink: 0 }}><ItemPreview item={it} compact /></div>
+        <div style={{ flex: 1, minWidth: 0, fontSize: 13 }}>
+          <button type="button" onClick={onOpen} style={{ background: 'transparent', border: 0, padding: 0, color: C.gold, fontWeight: 900, cursor: 'pointer', fontSize: 13 }}>{m.name}</button> kasadan
+          <div style={{ fontWeight: 900, color: r.color }}>{r.name.toLocaleUpperCase('tr-TR')} • {it.name}</div>
+          <div style={{ fontSize: 10, color: C.dim }}>çıkardı! • {fmtTime(m.at)}</div>
+        </div>
+        {admin && <button type="button" onClick={onDelete} className="rc-btn rc-btn-danger" style={{ width: 30, height: 30 }}><Trash2 size={13} /></button>}
+      </div>
+    );
+  }
+  return (
+    <div className="rc-row" style={{ gap: 8, alignItems: 'flex-start', flexDirection: mine ? 'row-reverse' : 'row', margin: '6px 0' }}>
+      <Avatar avatar={avatar} frame={m.fr} size={34} name={m.name} onClick={onOpen} />
+      <div style={{ maxWidth: '76%', minWidth: 0 }}>
+        <div className="rc-row" style={{ gap: 5, justifyContent: mine ? 'flex-end' : 'flex-start', marginBottom: 2 }}>
+          <button type="button" onClick={onOpen} style={{ background: 'transparent', border: 0, padding: 0, color: t.color, fontWeight: 900, fontSize: 12, cursor: 'pointer' }}>{m.name}</button>
+          <span style={{ fontSize: 9.5, color: C.dim }}>{m.elo} • {fmtTime(m.at)}</span>
+        </div>
+        <div style={{ padding: '8px 11px', borderRadius: mine ? '14px 4px 14px 14px' : '4px 14px 14px 14px', background: mine ? 'linear-gradient(180deg,#3a2f12,#2a220d)' : '#1a2030', border: `1px solid ${mine ? 'rgba(245,197,66,.35)' : C.border}`, fontSize: 14, lineHeight: 1.4, wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>
+          {m.text}
+          {m.kind === 'room' && m.code && <ChatRoomInvite m={m} mine={mine} />}
+        </div>
+        {admin && !mine && (
+          <div className="rc-row" style={{ gap: 4, marginTop: 3 }}>
+            <button type="button" onClick={onDelete} className="rc-btn rc-btn-small rc-btn-danger" style={{ padding: '3px 7px' }}><Trash2 size={11} /> Sil</button>
+            <button type="button" onClick={onMute} className="rc-btn rc-btn-small rc-btn-dark" style={{ padding: '3px 7px' }}><VolumeX size={11} /> 1 sa Sustur</button>
+          </div>
+        )}
+        {admin && mine && <div className="rc-row" style={{ justifyContent: 'flex-end', marginTop: 3 }}><button type="button" onClick={onDelete} className="rc-btn rc-btn-small rc-btn-danger" style={{ padding: '3px 7px' }}><Trash2 size={11} /> Sil</button></div>}
+      </div>
+    </div>
+  );
+}
+
+function ChatRoomInvite({ m, mine }) {
+  const ctx = useSocial();
+  const tcName = (TIME_CONTROLS.find((t) => t.id === m.tc) || {}).name || '';
+  const fresh = Date.now() - m.at < 30 * 60 * 1000;
+  return (
+    <div className="rc-row" style={{ gap: 8, marginTop: 8, padding: 8, borderRadius: 10, background: 'rgba(0,0,0,.25)', border: '1px solid rgba(248,113,113,.35)' }}>
+      <Swords size={16} color={C.red} />
+      <div style={{ flex: 1, fontSize: 12 }}><b style={{ letterSpacing: '0.2em' }}>{m.code}</b> • {tcName}</div>
+      {!mine && fresh && <button type="button" onClick={() => ctx.joinByCode(m.code)} className="rc-btn rc-btn-gold" style={{ padding: '6px 12px', fontSize: 12 }}>Katıl</button>}
+      {!fresh && <span style={{ fontSize: 10, color: C.dim }}>süresi geçti</span>}
+    </div>
+  );
+}
+
+function ChatRoomView({ roomId, profile, onClose }) {
+  const ctx = useSocial();
+  const room = CHAT_BY_ID[roomId] || CHAT_ROOMS[0];
+  const [msgs, setMsgs] = useState(null);
+  const [text, setText] = useState('');
+  const [err, setErr] = useState('');
+  const [tc, setTc] = useState('blitz');
+  const lastSend = useRef(0);
+  const endRef = useRef(null);
+  const listRef = useRef(null);
+  const locked = room.minElo && profile.elo < room.minElo;
+  const muted = (ctx.social.mutedUntil || 0) > Date.now();
+
+  useEffect(() => {
+    let unsub = () => {};
+    try {
+      unsub = onSnapshot(query(chatCol(room.id), orderBy('at', 'desc'), limit(80)), (qs) => {
+        const arr = [];
+        qs.forEach((s) => arr.push({ ...s.data(), _id: s.id }));
+        setMsgs(arr.reverse());
+      }, () => setErr('Mesajlar yüklenemedi. Firestore kurallarını güncellediğinden emin ol.'));
+    } catch (e) {
+      setErr('Mesajlar yüklenemedi.');
+    }
+    return () => unsub();
+  }, [room.id]);
+
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 220;
+    if (near || !lastSend.current || Date.now() - lastSend.current < 3000) el.scrollTop = el.scrollHeight;
+  }, [msgs]);
+  useEffect(() => { const t = setTimeout(() => { if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight; }, 60); return () => clearTimeout(t); }, [msgs === null]);
+
+  const guard = () => {
+    if (locked) { setErr(`Bu odada yazmak için ${room.minElo} ELO gerekiyor.`); return false; }
+    if (muted) { setErr(`Susturuldun: ${fmtSec(ctx.social.mutedUntil - Date.now())} sonra yazabilirsin.`); return false; }
+    if (Date.now() - lastSend.current < CHAT_GAP_MS) { setErr('Biraz yavaş — çok hızlı yazıyorsun.'); return false; }
+    return true;
+  };
+  const send = () => {
+    const t = cleanText(text).slice(0, CHAT_MAX);
+    if (!t) return;
+    setErr('');
+    if (!guard()) return;
+    lastSend.current = Date.now();
+    setText('');
+    addDoc(chatCol(room.id), { ...chatAuthor(ctx.username, profile), kind: 'text', text: t, at: Date.now() }).catch(() => setErr('Mesaj gönderilemedi.'));
+  };
+  const shareRoom = async () => {
+    setErr('');
+    if (!guard()) return;
+    if ((profile.penaltyUntil || 0) > Date.now()) { setErr(`Maç Terk Cezası: ${fmtSec(profile.penaltyUntil - Date.now())}`); return; }
+    const r = await createRoom(makeSeat(ctx.username, profile), tc, null);
+    if (!r.ok) { setErr(r.error); return; }
+    lastSend.current = Date.now();
+    await addDoc(chatCol(room.id), { ...chatAuthor(ctx.username, profile), kind: 'room', code: r.code, tc, text: `Rakip arıyorum! ${(TIME_CONTROLS.find((x) => x.id === tc) || {}).name || ''} oyna, yenen kazansın ⚔️`, at: Date.now() }).catch(() => {});
+    onClose();
+    ctx.enterRoom(r.code);
+  };
+  const del = (m) => deleteDoc(doc(db, 'chats', room.id, 'msgs', m._id)).catch(() => ctx.toast('Silinemedi'));
+  const mute = (m) => updateDoc(userDocRef(m.uid), { mutedUntil: Date.now() + 3600000 }).then(() => ctx.toast(`${m.name} 1 saat susturuldu`)).catch(() => ctx.toast('Susturulamadı'));
+
+  return (
+    <div className="rc-chat pop-in">
+      <div className="rc-row" style={{ gap: 10, padding: '10px 12px', borderBottom: `1px solid ${C.border}`, background: '#0d1018', paddingTop: 'calc(10px + env(safe-area-inset-top))' }}>
+        <button type="button" onClick={onClose} className="rc-btn rc-btn-dark" style={{ width: 36, height: 36, borderRadius: 10 }}><ChevronLeft size={18} /></button>
+        <div style={{ width: 36, height: 36, borderRadius: 11, display: 'flex', alignItems: 'center', justifyContent: 'center', background: `${room.color}22`, color: room.color, border: `1px solid ${room.color}66` }}><room.icon size={18} /></div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="rc-trunc" style={{ fontWeight: 900 }}>{room.name}</div>
+          <div className="rc-trunc" style={{ fontSize: 11, color: C.muted }}>{room.desc}</div>
+        </div>
+      </div>
+
+      <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: '8px 12px', WebkitOverflowScrolling: 'touch' }}>
+        {msgs === null && !err && <div style={{ textAlign: 'center', color: C.muted, padding: 30, fontSize: 13 }}>Mesajlar yükleniyor…</div>}
+        {msgs && msgs.length === 0 && <div style={{ textAlign: 'center', color: C.muted, padding: 30, fontSize: 13 }}>Henüz mesaj yok. İlk mesajı sen yaz!</div>}
+        {(msgs || []).map((m) => (
+          <ChatMessage key={m._id} m={m} mine={m.uid === ctx.myId} admin={ctx.isAdmin} onOpen={() => ctx.openProfile(m.uid)} onDelete={() => del(m)} onMute={() => mute(m)} />
+        ))}
+        <div ref={endRef} />
+      </div>
+
+      <div style={{ borderTop: `1px solid ${C.border}`, background: '#0d1018', padding: '8px 10px', paddingBottom: 'calc(8px + env(safe-area-inset-bottom))' }}>
+        {err && <div style={{ fontSize: 12, color: C.red, fontWeight: 800, marginBottom: 6 }}>{err}</div>}
+        {room.id === 'meydan' && !locked && (
+          <div className="rc-row" style={{ gap: 4, marginBottom: 6 }}>
+            {TIME_CONTROLS.map((t) => (
+              <button key={t.id} type="button" onClick={() => setTc(t.id)} className={`rc-seg-btn ${tc === t.id ? 'on' : ''}`} style={{ flex: 1, padding: '6px 2px', fontSize: 11, border: `1px solid ${C.border}` }}>{t.name}</button>
+            ))}
+            <button type="button" onClick={shareRoom} className="rc-btn rc-btn-gold" style={{ padding: '6px 10px', fontSize: 11, flexShrink: 0 }}><Swords size={13} /> Oda Kur & Paylaş</button>
+          </div>
+        )}
+        {locked ? (
+          <div className="rc-row rc-center" style={{ gap: 6, padding: 10, fontSize: 13, color: C.muted }}><Lock size={14} /> Yazmak için {room.minElo} ELO gerekiyor (sen: {profile.elo}). Okuyabilirsin.</div>
+        ) : (
+          <div className="rc-row" style={{ gap: 6 }}>
+            <input value={text} maxLength={CHAT_MAX} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send(); }} placeholder={muted ? 'Susturuldun' : 'Mesaj yaz…'} disabled={muted} className="rc-input" style={{ fontSize: 16, borderRadius: 999, padding: '10px 14px' }} />
+            <button type="button" onClick={send} disabled={!text.trim() || muted} className="rc-btn rc-btn-gold" style={{ width: 44, height: 44, borderRadius: '50%', flexShrink: 0 }}><Send size={18} /></button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* =====================================================================
+   Maç daveti bildirimi (users/{id}.invites)
+   ===================================================================== */
+function InviteBanner({ invite, onAccept, onDecline }) {
+  const tcName = (TIME_CONTROLS.find((t) => t.id === invite.tc) || {}).name || '';
+  return (
+    <div className="rc-invite pop-in">
+      <Swords size={18} color={C.gold} style={{ flexShrink: 0 }} />
+      <div style={{ flex: 1, minWidth: 0, fontSize: 13 }}>
+        <b>{invite.name}</b> seni maça davet ediyor
+        <div style={{ fontSize: 11, color: C.muted }}>{tcName} • oda {invite.code}</div>
+      </div>
+      <button type="button" onClick={onDecline} className="rc-btn rc-btn-dark" style={{ width: 34, height: 34 }}><X size={15} /></button>
+      <button type="button" onClick={onAccept} className="rc-btn rc-btn-gold" style={{ height: 34, padding: '0 12px' }}>Katıl</button>
+    </div>
+  );
+}
+
+/* =====================================================================
+   E-posta ile şifre kurtarma (Firebase Authentication — E-posta/Şifre)
+   Kullanıcı adı + şifre sistemi aynen çalışır; e-posta yalnızca kurtarma içindir.
+   ===================================================================== */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+function maskEmail(e) {
+  const [u, d] = String(e).split('@');
+  if (!d) return '';
+  return `${u.slice(0, 2)}${'*'.repeat(Math.max(1, u.length - 2))}@${d}`;
+}
+function authErr(e) {
+  const c = (e && e.code) || '';
+  if (c.includes('email-already-in-use')) return 'Bu e-posta başka bir hesaba bağlı.';
+  if (c.includes('invalid-email')) return 'E-posta adresi geçersiz.';
+  if (c.includes('weak-password')) return 'E-posta kurtarma için şifren en az 6 karakter olmalı.';
+  if (c.includes('too-many-requests')) return 'Çok fazla deneme yapıldı. Biraz bekleyip tekrar dene.';
+  if (c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found') || c.includes('invalid-login')) return 'E-posta veya şifre hatalı.';
+  if (c.includes('operation-not-allowed') || c.includes('configuration-not-found')) return 'E-posta sistemi henüz açılmadı (yönetici Firebase Authentication\'da E-posta/Şifre girişini açmalı).';
+  if (c.includes('network')) return NET_MSG;
+  return 'E-posta işlemi başarısız oldu.';
+}
+const authDisabled = (e) => /operation-not-allowed|configuration-not-found|admin-restricted/.test((e && e.code) || '');
+
+async function createAuthLink(email, pass) {
+  const cred = await createUserWithEmailAndPassword(fbAuth, email.trim(), pass);
+  return { authUid: cred.user.uid, emailHint: maskEmail(email.trim().toLowerCase()) };
+}
+
+async function linkEmailToAccount(username, docHash, email, pass) {
+  if (!fbAuth) return { ok: false, error: 'E-posta sistemi bu sayfada kullanılamıyor.' };
+  if (!EMAIL_RE.test(String(email).trim())) return { ok: false, error: 'Geçerli bir e-posta adresi yaz.' };
+  if (docHash && hashPw(username, pass) !== docHash) return { ok: false, error: 'Mevcut şifren hatalı.' };
+  if (String(pass).length < 6) return { ok: false, error: 'E-posta kurtarma için şifren en az 6 karakter olmalı. Önce daha uzun bir şifreyle yeni hesap açman gerekebilir.' };
+  try {
+    const link = await createAuthLink(email, pass);
+    await updateDoc(userRef(username), { ...link, updatedAt: Date.now() });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: authErr(e) };
+  }
+}
+
+async function sendResetMail(email) {
+  if (!fbAuth) return { ok: false, error: 'E-posta sistemi bu sayfada kullanılamıyor.' };
+  if (!EMAIL_RE.test(String(email).trim())) return { ok: false, error: 'Geçerli bir e-posta adresi yaz.' };
+  try {
+    await sendPasswordResetEmail(fbAuth, String(email).trim());
+    return { ok: true };
+  } catch (e) {
+    if (String((e && e.code) || '').includes('user-not-found')) return { ok: true }; // var/yok bilgisini sızdırma
+    return { ok: false, error: authErr(e) };
+  }
+}
+
+/* E-posta + şifre ile giriş: sıfırlanan şifre burada hesaba işlenir */
+async function emailLogin(email, pass) {
+  if (!fbAuth) return { ok: false, error: 'E-posta ile giriş bu sayfada kullanılamıyor.' };
+  let cred;
+  try {
+    cred = await withTimeout(signInWithEmailAndPassword(fbAuth, String(email).trim(), pass), 12000);
+  } catch (e) {
+    return { ok: false, error: authErr(e) };
+  }
+  let snap;
+  try {
+    const qs = await getDocs(query(collection(db, 'users'), where('authUid', '==', cred.user.uid), limit(1)));
+    qs.forEach((s) => { snap = s; });
+  } catch (e) {
+    return { ok: false, error: NET_MSG };
+  }
+  if (!snap) return { ok: false, error: 'Bu e-postaya bağlı oyun hesabı bulunamadı.' };
+  const d = snap.data();
+  if (d.status === 'banned') return { ok: false, error: 'Bu hesap yönetici tarafından banlandı.' };
+  const hash = hashPw(d.name, pass);
+  if (hash !== d.hash) await updateDoc(snap.ref, { hash, updatedAt: Date.now() }).catch(() => {});
+  mirrorLocalAccount(d.name, hash, d.createdAt);
+  saveProfile(d.name, normalizeProfile({ ...loadProfile(d.name), ...syncFromDoc(d) }, d.name));
+  lsSet(LAST_USER_KEY, d.name);
+  return { ok: true, name: d.name };
 }
 
 export default function App() {
