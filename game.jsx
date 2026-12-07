@@ -4116,11 +4116,12 @@ const firebaseConfig = {
 
 let fbApp = null;
 let db = null;
+let cloudErr = '';
 try {
   fbApp = initializeApp(firebaseConfig);
   db = getFirestore(fbApp);
 } catch (e) {
-  db = null; // Firebase yüklenemezse oyun yerel modda tam çalışır
+  db = null; cloudErr = String((e && e.message) || e); // Firebase yüklenemezse oyun yerel modda tam çalışır
 }
 const cloudOn = () => !!db;
 
@@ -4385,7 +4386,7 @@ function OnlineLobby({ username, profile, tcId, penaltyLeft, onEnter }) {
       <div className="rc-card" style={{ marginTop: 16, padding: 14, borderColor: 'rgba(245,197,66,.4)' }}>
         <div className="rc-row" style={{ gap: 8, fontWeight: 900 }}><CloudOff size={18} color={C.gold} /> Online oda şu an kullanılamıyor</div>
         <div style={{ fontSize: 13, color: C.muted, marginTop: 6, lineHeight: 1.5 }}>
-          Firebase sunucusuna bağlanılamadı. Bu önizleme sayfası güvenlik nedeniyle dış sunuculara bağlanamaz; online oda, izleyici modu ve bulut kaydı oyunu kendi projende (<b style={{ color: C.text }}>npm i firebase</b>) çalıştırdığında açılır. Bot ve 2 kişilik mod burada tam çalışır.
+          Firebase başlatılamadı. Hata: <b style={{ color: C.text }}>{cloudErr || 'bilinmiyor'}</b>. Firestore veritabanının açık ve kuralların yayında olduğunu kontrol et. Bot ve 2 kişilik mod yerel olarak çalışır.
         </div>
       </div>
     );
